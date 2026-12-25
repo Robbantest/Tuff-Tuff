@@ -373,6 +373,41 @@ int main() {
     depG.freeAll();
     printf("  [17] Drive-through PART_DEPOT ports, snapping & traversal verified!\n");
 
+    // [18] Demo front stretch with c0 as PART_SWITCH_LEFT: oval closes on branch 0 & port 2 points straight +X
+    TrackGraph dmG; dmG.init();
+    i32 dt0 = dmG.addPiece(PART_SWITCH_LEFT, {-4.24f * PART_SCALE, 0, 4.95f * PART_SCALE}, HALF_PI, 1);
+    i32 dst = snapNext(dmG, dt0, 2, PART_STATION, 0);
+    i32 dt3 = snapNext(dmG, dst, 1, PART_LEVEL_CROSSING);
+    i32 dc0 = snapNext(dmG, dt3, 1, PART_SWITCH_LEFT, 0, 0);
+    i32 dc1 = snapNext(dmG, dc0, 1, PART_CURVE_45);
+    i32 dr0 = snapNext(dmG, dc1, 1, PART_SWITCH_RIGHT, 0, 0);
+    i32 dc2 = snapNext(dmG, dr0, 1, PART_CURVE_45);
+    i32 dc3 = snapNext(dmG, dc2, 1, PART_CURVE_45);
+    i32 db0 = snapNext(dmG, dc3, 1, PART_TUNNEL);
+    i32 db1 = snapNext(dmG, db0, 1, PART_STRAIGHT);
+    i32 db2 = snapNext(dmG, db1, 1, PART_STRAIGHT);
+    i32 dc4 = snapNext(dmG, db2, 1, PART_CURVE_45);
+    i32 dc5 = snapNext(dmG, dc4, 1, PART_CURVE_45);
+    i32 dlm = snapNext(dmG, dc5, 1, PART_SWITCH_RIGHT, 0, 0);
+    i32 dc6 = snapNext(dmG, dlm, 1, PART_CURVE_45);
+    i32 dc7 = snapNext(dmG, dc6, 1, PART_CURVE_45);
+    dmG.reconnectAll();
+    const TrackPiece* pdt0 = dmG.findById(dt0);
+    const TrackPiece* pdc7 = dmG.findById(dc7);
+    const TrackPiece* pdc0 = dmG.findById(dc0);
+    f32 dmErr = v3_distXZ(pdt0->ports[0].worldPos, pdc7->ports[1].worldPos);
+    assert(dmErr < 1e-3f);
+    assert(pdc0 && pdc0->activeBranch == 0);
+    assert(pdc0->ports[1].connectedTrackId == dc1);
+    assert(pdc0->ports[2].connectedTrackId == -1);
+    assert(pdc0->ports[2].worldDir.x > 0.999f);
+    assert(fabsf(pdc0->ports[2].worldDir.z) < 1e-4f);
+    i32 dStraightOut = snapNext(dmG, dc0, 2, PART_STRAIGHT, 0);
+    dmG.reconnectAll();
+    assert(dmG.findById(dc0)->ports[2].connectedTrackId == dStraightOut);
+    dmG.freeAll();
+    printf("  [18] Demo Växel vänster straight exit from platform verified (err=%.6f)!\n", dmErr);
+
     printf("ALL TESTS PASSED!\n");
     return 0;
 }

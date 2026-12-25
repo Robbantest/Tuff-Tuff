@@ -1,4 +1,4 @@
-import { createWasmEngine } from "./bridge.js?v=tuff1";
+import { createWasmEngine } from "./bridge.js?v=tuff3";
 
 const canvas = document.getElementById("game-canvas");
 const elSystemOverlay = document.getElementById("system-overlay");

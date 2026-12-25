@@ -28,9 +28,9 @@ Run commands from the repository root:
   ```
   Launch as a background daemon (`IsDaemon: true`) when serving for preview. Bookmark `http://localhost:8090` in the preview `.url.json` artifact, and instruct the user to reload the Side Panel preview (**Tågbana '94**) — **never** tell the user to open `localhost` directly.
 - **Cache busting**: Whenever you rebuild or update JS/WASM modules, keep the `?v=` query string **in sync** across:
-  - `web/index.html` (`./app.js?v=tuff1`, `./style.css?v=tuff1`)
-  - `web/app.js` (`./bridge.js?v=tuff1`)
-  - `web/bridge.js` (`./game.wasm.js?v=tuff1`)
+  - `web/index.html` (`./app.js?v=tuff3`, `./style.css?v=tuff3`)
+  - `web/app.js` (`./bridge.js?v=tuff3`)
+  - `web/bridge.js` (`./game.wasm.js?v=tuff3`)
 - **Browser visual verification**:
   - Test `http://localhost:8090/?jsfallback=1&v=<tag>` at viewport `800×480` (verifies the CSP-safe JS fallback used by the Side Panel).
   - *SwiftShader tip*: Under software rendering with `?jsfallback=1`, `GI: På` can cause `capturePage` timeouts. If that happens, temporarily toggle `GI: Av` only for screenshot capture and mention it clearly in your reply. Leave `GI: På` as the default in code.

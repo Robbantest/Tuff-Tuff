@@ -247,7 +247,7 @@ void GameEngine::loadDemoLayout() {
     i32 t0 = track.addPiece(PART_SWITCH_LEFT, {-4.24f * PART_SCALE, 0, 4.95f * PART_SCALE}, HALF_PI, 1);
     i32 st = addTrackFromPort(track, t0, 2, PART_STATION, 0);
     i32 t3 = addTrackFromPort(track, st, 1, PART_LEVEL_CROSSING);
-    i32 c0 = addTrackFromPort(track, t3, 1, PART_CURVE_45);
+    i32 c0 = addTrackFromPort(track, t3, 1, PART_SWITCH_LEFT, 0, 0);
     i32 c1 = addTrackFromPort(track, c0, 1, PART_CURVE_45);
     i32 r0 = addTrackFromPort(track, c1, 1, PART_SWITCH_RIGHT, 0, 0);
     i32 c2 = addTrackFromPort(track, r0, 1, PART_CURVE_45);
@@ -296,13 +296,13 @@ void GameEngine::loadDemoLayout() {
     addScenery(scenery, nextSceneryId, PART_STUGA, {-3.89f * PART_SCALE, 0, -0.44f * PART_SCALE}, 0.25f);
     addScenery(scenery, nextSceneryId, PART_TREE_OAK, {-5.22f * PART_SCALE, 0, 1.22f * PART_SCALE}, 1.5f);
 
-    // Trees & rock placed clear of the tunnel mouth and right turnout
+    // Trees & rock placed clear of the tunnel mouth, right turnout, and straight switch exit from platform
     addScenery(scenery, nextSceneryId, PART_TREE_PINE, {2.33f * PART_SCALE, 0, -1.00f * PART_SCALE}, 0.2f);
     addScenery(scenery, nextSceneryId, PART_TREE_PINE, {4.11f * PART_SCALE, 0, -1.11f * PART_SCALE}, 1.1f);
     addScenery(scenery, nextSceneryId, PART_TREE_PINE, {-3.4f * PART_SCALE, 0, -2.6f * PART_SCALE}, 0.6f);
     addScenery(scenery, nextSceneryId, PART_TREE_PINE, {-11.5f * PART_SCALE, 0, 5.5f * PART_SCALE}, 2.0f);
     addScenery(scenery, nextSceneryId, PART_TREE_PINE, {-8.2f * PART_SCALE, 0, -3.5f * PART_SCALE}, 0.4f);
-    addScenery(scenery, nextSceneryId, PART_TREE_OAK, {7.6f * PART_SCALE, 0, 3.8f * PART_SCALE}, 0.9f);
+    addScenery(scenery, nextSceneryId, PART_TREE_OAK, {5.6f * PART_SCALE, 0, 7.8f * PART_SCALE}, 0.9f);
     addScenery(scenery, nextSceneryId, PART_ROCK, {-4.4f * PART_SCALE, 0, -1.8f * PART_SCALE}, 1.9f);
     addScenery(scenery, nextSceneryId, PART_LAMP, {1.2f * PART_SCALE, 0, -4.15f * PART_SCALE}, 0.0f);
     addScenery(scenery, nextSceneryId, PART_LAMP, {-6.2f * PART_SCALE, 0, 0.2f * PART_SCALE}, 0.0f);

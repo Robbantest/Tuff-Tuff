@@ -1121,12 +1121,12 @@ function asmFunc(env) {
    if (HEAP32[$4 + 24 >> 2] < 2) {
     break label$5
    }
-   TrackGraph__computeSnap_28int_2c_20Vec3_20const__2c_20float_2c_20int_29_20const($5, $3, 3, $4 + 60 | 0);
+   TrackGraph__computeSnap_28int_2c_20Vec3_20const__2c_20float_2c_20int_29_20const($5, $3, 10, $4 + 60 | 0);
    $6 = -1;
    if (!HEAPU8[$5 | 0]) {
     break label$5
    }
-   $6 = TrackGraph__addPiece_28int_2c_20Vec3_20const__2c_20float_2c_20int_29($3, 3, $5 + 4 | 0, HEAPF32[$5 + 16 >> 2], 0);
+   $6 = TrackGraph__addPiece_28int_2c_20Vec3_20const__2c_20float_2c_20int_29($3, 10, $5 + 4 | 0, HEAPF32[$5 + 16 >> 2], 0);
   }
   $4 = TrackGraph__findById_28int_29($3, $6);
   label$7 : {
@@ -1820,9 +1820,9 @@ function asmFunc(env) {
   HEAP32[$0 + 55336 >> 2] = $3 + 1;
   $1 = Math_imul($3, 28) + $1 | 0;
   HEAP32[$1 + 24 >> 2] = 0;
-  HEAP32[$1 + 16 >> 2] = 1065890087;
+  HEAP32[$1 + 16 >> 2] = 1074513576;
   HEAP32[$1 + 20 >> 2] = 1063675494;
-  HEAP32[$1 + 8 >> 2] = 1074278695;
+  HEAP32[$1 + 8 >> 2] = 1070117945;
   HEAP32[$1 + 12 >> 2] = 0;
   HEAP32[$1 + 4 >> 2] = 42;
   HEAP32[$1 >> 2] = $4;
