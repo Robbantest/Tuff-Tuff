@@ -1,4 +1,5 @@
 #include "world/part_meshes.hpp"
+#include "world/track_graph.hpp"
 
 // Exact track cross-section profiles:
 // Local track convention: tracks run along +Z from z=0 (port 0) forward.
@@ -1435,6 +1436,9 @@ static void buildTrackPart(PartMeshEntry& e, bool marklin, i32 partId) {
             dL.freeAll(); dR.freeAll();
             break;
         }
+        case PART_FLEX:
+            // Per-instance spline geometry is built dynamically by buildFlexTrackMesh()
+            break;
     }
 
     e.base = bed.uploadScaled(PART_SCALE);
@@ -2274,4 +2278,110 @@ void PartMeshLibrary::ensureBuilt(TrainSystem sys) {
         }
     }
     built[si] = true;
+}
+
+void buildFlexTrackMesh(GpuMesh& outBase, GpuMesh& outExtra, bool marklin, const TrackPiece& tp) {
+    outBase.handle = 0; outBase.indexCount = 0;
+    outExtra.handle = 0; outExtra.indexCount = 0;
+    if (tp.partId != PART_FLEX || tp.numPaths == 0 || tp.paths[0].length < 1e-4f) return;
+
+    const f32 lenWorld = tp.paths[0].length;
+    const f32 invScale = 1.0f / PART_SCALE;
+    const f32 lenRaw = lenWorld * invScale;
+    const int segs = m_clamp((int)(lenWorld / (0.28f * PART_SCALE)), 8, 48);
+    const int ptCount = segs + 1;
+
+    Vec3 pts[49];
+    Vec3 tans[49];
+    f32 arcRaw[49];
+    for (int i = 0; i <= segs; ++i) {
+        f32 s = lenWorld * ((f32)i / (f32)segs);
+        TrackPointSample samp = TrackGraph::evaluatePath(tp, 0, s);
+        pts[i] = (samp.pos - tp.pos) * invScale;
+        tans[i] = samp.tangent;
+        arcRaw[i] = s * invScale;
+    }
+
+    MeshBuilder bed, extra;
+    bed.init();
+    extra.init();
+
+    if (marklin) {
+        MatStyle bal = MatStyle::matte(0xFFFFFFu, 0.94f);
+        MatStyle rail = MatStyle::metal(0xDCE3EBu, 0.24f, 0.92f);
+        MatStyle sleeper = MatStyle::wood(0x46301Fu, 0.88f);
+        MatStyle stud = MatStyle::metal(0x94A3B8u, 0.36f, 0.82f);
+
+        bed.addExtrudedSpline(MARKLIN_BALLAST_PROF, 4, true, pts, tans, ptCount, bal, 0.65f);
+        extra.addExtrudedSpline(RAIL_PROF_L, 4, true, pts, tans, ptCount, rail, 0.8f);
+        extra.addExtrudedSpline(RAIL_PROF_R, 4, true, pts, tans, ptCount, rail, 0.8f);
+
+        // Wooden sleepers & subtle Märklin center stud along spline
+        const f32 stepRaw = 0.34f;
+        int nSleep = (int)(lenRaw / stepRaw);
+        for (int i = 0; i <= nSleep; ++i) {
+            f32 s = m_clamp((f32)i * stepRaw * PART_SCALE + 0.16f * PART_SCALE, 0.08f * PART_SCALE, lenWorld - 0.08f * PART_SCALE);
+            TrackPointSample samp = TrackGraph::evaluatePath(tp, 0, s);
+            Vec3 pRaw = (samp.pos - tp.pos) * invScale;
+            extra.setTransform(Mat4::translate(pRaw) * Mat4::rotateY(samp.yaw) * Mat4::rotateX(samp.pitch));
+            extra.addBox({0, 0.108f, 0}, {0.68f, 0.022f, 0.095f}, sleeper);
+            extra.addBox({0, 0.123f, 0}, {0.032f, 0.012f, 0.045f}, stud);
+            extra.resetTransform();
+        }
+    } else {
+        MatStyle beech = MatStyle::wood(0xF5E7CEu, 0.50f, 0.8f);
+        MatStyle groove = MatStyle::matte(0xB8986Bu, 0.84f);
+        bed.addExtrudedSpline(BRIO_WOOD_PROF, 16, true, pts, tans, ptCount, beech, 0.42f);
+        // Upward-facing groove shading strips (reversed X order so normal points +Y)
+        const Vec2 grooveL[] = {{0.280f, 0.0975f}, {0.150f, 0.0975f}};
+        const Vec2 grooveR[] = {{-0.150f, 0.0975f}, {-0.280f, 0.0975f}};
+        extra.addExtrudedSpline(grooveL, 2, false, pts, tans, ptCount, groove, 0.5f);
+        extra.addExtrudedSpline(grooveR, 2, false, pts, tans, ptCount, groove, 0.5f);
+    }
+
+    // Automatic elevated piers down to y = 0 & slim side guardrails on elevated spans
+    MatStyle pierCol = marklin ? MatStyle::matte(0x787E86u, 0.86f) : MatStyle::matte(0x888F96u, 0.72f);
+    MatStyle capCol = marklin ? MatStyle::matte(0x5B6066u, 0.88f) : MatStyle::matte(0x6D747Cu, 0.76f);
+    MatStyle guardCol = marklin ? MatStyle::metal(0x64748Bu, 0.36f, 0.78f) : MatStyle::paint(0xD92020u, 0.28f, 0.04f);
+
+    f32 nextPierS = 1.6f;
+    for (int i = 0; i <= segs; ++i) {
+        f32 dRaw = arcRaw[i];
+        f32 yRaw = pts[i].y;
+        if (yRaw > 0.25f && dRaw > 0.55f && (lenRaw - dRaw) > 0.55f && dRaw >= nextPierS) {
+            f32 yaw = m_atan2f(tans[i].x, tans[i].z);
+            f32 h = yRaw + 0.01f;
+            extra.setTransform(Mat4::translate({pts[i].x, 0.0f, pts[i].z}) * Mat4::rotateY(yaw));
+            if (marklin) {
+                extra.addBox({0, h * 0.5f, 0}, {0.68f, h, 0.34f}, pierCol);
+                extra.addBox({0, 0.07f, 0}, {0.86f, 0.14f, 0.50f}, capCol);
+            } else {
+                // Chunky molded Brio-style rock pier
+                extra.addBeveledBox({0, h * 0.5f, 0}, {0.72f, h, 0.44f}, 0.05f, pierCol);
+                extra.addBeveledBox({0, 0.09f, 0}, {0.90f, 0.18f, 0.62f}, 0.04f, capCol);
+            }
+            extra.resetTransform();
+            nextPierS = dRaw + 2.2f;
+        }
+        // Guardrails along elevated spans
+        if (i < segs && (pts[i].y > 0.30f || pts[i + 1].y > 0.30f)) {
+            Vec3 pMid = (pts[i] + pts[i + 1]) * 0.5f;
+            Vec3 dv = pts[i + 1] - pts[i];
+            f32 segL = dv.length();
+            f32 horiz = m_sqrtf(dv.x * dv.x + dv.z * dv.z);
+            f32 yaw = m_atan2f(dv.x, dv.z);
+            f32 pitch = -m_atan2f(dv.y, horiz);
+            extra.setTransform(Mat4::translate(pMid) * Mat4::rotateY(yaw) * Mat4::rotateX(pitch));
+            const f32 gx[] = {-0.43f, 0.43f};
+            for (f32 x : gx) {
+                extra.addBox({x, 0.24f, 0.0f}, {0.06f, 0.16f, segL + 0.04f}, guardCol);
+            }
+            extra.resetTransform();
+        }
+    }
+
+    outBase = bed.uploadScaled(PART_SCALE);
+    outExtra = extra.uploadScaled(PART_SCALE);
+    bed.freeAll();
+    extra.freeAll();
 }

@@ -1,4 +1,4 @@
-import { createWasmEngine } from "./bridge.js?v=tuff3";
+import { createWasmEngine } from "./bridge.js?v=tuff4";
 
 const canvas = document.getElementById("game-canvas");
 const elSystemOverlay = document.getElementById("system-overlay");
@@ -34,6 +34,7 @@ const elHudSpeed = document.getElementById("hud-speed");
 const elHudThrottle = document.getElementById("hud-throttle");
 const elToast = document.getElementById("toast");
 const btnDelete = document.getElementById("btn-delete");
+const btnConnect = document.getElementById("btn-connect");
 const btnMute = document.getElementById("btn-mute");
 
 const PREFS_KEY = "tufftuff_prefs_v1";
@@ -87,6 +88,9 @@ function showToast(msg) {
 function partIconSvg(part) {
   const c = part.accent || "#60a5fa";
   const t = (part.tags || "").toLowerCase();
+  if (t.includes("flex")) {
+    return `<svg width="38" height="28" viewBox="0 0 38 28"><path d="M4 21 C14 21, 14 7, 24 7 L34 7" stroke="${c}" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="5" cy="21" r="2.6" fill="#fde047"/><circle cx="33" cy="7" r="2.6" fill="#fde047"/></svg>`;
+  }
   if (t.includes("backe") || t.includes("ramp")) {
     const hasPier = !t.includes("utan");
     return `<svg width="38" height="28" viewBox="0 0 38 28"><path d="M4 22 Q18 22 22 14 Q26 7 34 7" stroke="${c}" stroke-width="3.6" fill="none" stroke-linecap="round"/>${hasPier ? `<rect x="27" y="9" width="5" height="15" rx="1" fill="#64748b"/><rect x="25" y="22" width="9" height="3" rx="0.5" fill="#475569"/>` : `<path d="M27 11 L33 11" stroke="${c}" stroke-width="1.6" stroke-dasharray="2 2"/>`}</svg>`;
@@ -286,11 +290,16 @@ function renderPartsGrid() {
     btn.addEventListener("click", () => {
       selectedPartId = p.id;
       engine.exports.game_set_selected_part(p.id);
-      engine.exports.game_set_tool(0);
+      const isFlex = (p.tags || "").toLowerCase().includes("flex");
       btnDelete.classList.remove("active");
+      if (btnConnect) btnConnect.classList.toggle("active", isFlex);
       for (const el of elPartsGrid.children) el.classList.remove("selected");
       btn.classList.add("selected");
-      elBuildStatusText.textContent = `Vald del: ${p.name} — Klicka på banan för att placera (← / → = rotera)`;
+      const msg = isFlex
+        ? "Koppla ihop: Klicka på första öppna rälsänden (C = avbryt)"
+        : `Vald del: ${p.name} — Klicka på banan för att placera (← / → = rotera)`;
+      lastBuildText = msg;
+      elBuildStatusText.textContent = msg;
     });
     elPartsGrid.appendChild(btn);
   }
@@ -374,6 +383,7 @@ function mapKeyCode(e) {
     case "Escape": return 11;
     case "Delete":
     case "Backspace": return 12;
+    case "KeyC": return 13;
     default: return -1;
   }
 }
@@ -404,6 +414,7 @@ function updateHud() {
   if (hud.tool !== lastTool) {
     lastTool = hud.tool;
     btnDelete.classList.toggle("active", hud.tool === 1);
+    if (btnConnect) btnConnect.classList.toggle("active", hud.tool === 2);
   }
 
   if (st === 2) {
@@ -419,13 +430,26 @@ function updateHud() {
     }
   }
 
-  if (st === 1 && hud.tool === 0) {
-    const curPart = catalog.parts.find((p) => p.id === selectedPartId);
-    const pname = curPart ? curPart.name : "del";
-    const txt = hud.snapped
-      ? `Snappad! ${pname} — Klicka för att fästa (← / → = byt vinkel/ände)`
-      : `Vald del: ${pname} — Klicka för att placera (← / → = rotera)`;
-    if (txt !== lastBuildText) {
+  if (st === 1) {
+    let txt = "";
+    if (hud.tool === 0) {
+      const curPart = catalog.parts.find((p) => p.id === selectedPartId);
+      const pname = curPart ? curPart.name : "del";
+      txt = hud.snapped
+        ? `Snappad! ${pname} — Klicka för att fästa (← / → = byt vinkel/ände)`
+        : `Vald del: ${pname} — Klicka för att placera (← / → = rotera)`;
+    } else if (hud.tool === 1) {
+      txt = "Ta bort-läge aktivt — Klicka på en del för att radera den (Esc = avbryt)";
+    } else if (hud.tool === 2) {
+      if (hud.connectStep === 1) {
+        txt = "Koppla ihop (1/2): Klicka på första öppna rälsänden (blå/grön pil)";
+      } else {
+        txt = hud.connectReady
+          ? "Koppla ihop (2/2): Klicka för att fästa flexrälsen mellan ändarna!"
+          : "Koppla ihop (2/2): Peka på en annan öppen rälsände (Esc = välj om)";
+      }
+    }
+    if (txt && txt !== lastBuildText) {
       lastBuildText = txt;
       elBuildStatusText.textContent = txt;
     }
@@ -611,6 +635,13 @@ async function main() {
     engine.unlockAudio();
     engine.exports.game_flip_preview();
   });
+  if (btnConnect) {
+    btnConnect.addEventListener("click", () => {
+      engine.unlockAudio();
+      const isConn = btnConnect.classList.contains("active");
+      engine.exports.game_set_tool(isConn ? 0 : 2);
+    });
+  }
   btnDelete.addEventListener("click", () => {
     engine.unlockAudio();
     const isDel = btnDelete.classList.contains("active");

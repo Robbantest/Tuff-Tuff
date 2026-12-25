@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tuff-Tuff — Äventyret på räls</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="./style.css?v=tuff3" />
+  <link rel="stylesheet" href="./style.css?v=tuff4" />
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -222,7 +222,7 @@
       <div id="menu-info-view" class="menu-view hidden">
         <div class="subview-title">KONTROLLER &amp; INFO</div>
         <div class="info-box">
-          <p><strong>Byggläge:</strong> Klicka för att placera. Delar snappar automatiskt. <kbd>←</kbd>/<kbd>→</kbd> roterar, <kbd>F</kbd> vänder, <kbd>Del</kbd> tar bort.</p>
+          <p><strong>Byggläge:</strong> Klicka för att placera. Delar snappar automatiskt. <kbd>←</kbd>/<kbd>→</kbd> roterar, <kbd>F</kbd> vänder, <kbd>C</kbd> kopplar ihop två öppna ändar med flexräls, <kbd>Del</kbd> tar bort.</p>
           <p><strong>Kamera:</strong> Högerdrag för att rotera, scroll för att zooma, <kbd>WASD</kbd> för att flytta.</p>
           <p><strong>Körläge:</strong> Tryck på <strong>Kör</strong> och klicka på ett lok. <kbd>↑</kbd>/<kbd>↓</kbd> gasar/backar (farthållare, 0,8 s paus vid riktningsbyte), <kbd>←</kbd>/<kbd>→</kbd> växlar spår, <kbd>Space</kbd> tutar.</p>
         </div>
@@ -265,6 +265,7 @@
       <button id="btn-rotate-left" class="btn" type="button" title="Rotera vänster / byt anslutning (←)">↶ Rotera (←)</button>
       <button id="btn-rotate-right" class="btn" type="button" title="Rotera höger / byt anslutning (→)">Rotera (→) ↷</button>
       <button id="btn-flip" class="btn" type="button" title="Vänd riktning (F)">Vänd (F)</button>
+      <button id="btn-connect" class="btn" type="button" title="Koppla ihop två öppna rälsändar med flexräls (C)">🔗 Koppla ihop</button>
       <button id="btn-delete" class="btn" type="button" title="Ta bort delar (Del)">Ta bort</button>
       <button id="btn-undo" class="btn" type="button" title="Ångra senaste">Ångra</button>
       <button id="btn-demo" class="btn" type="button" title="Ladda färdig demobana">Demobana</button>
@@ -352,6 +353,6 @@
   <!-- Toast message -->
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=tuff3"></script>
+  <script type="module" src="./app.js?v=tuff4"></script>
 </body>
 </html>

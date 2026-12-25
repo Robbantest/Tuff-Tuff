@@ -90,6 +90,7 @@ static const PartDef MARKLIN_PARTS[PART_COUNT] = {
     {PART_METRO_STATION, CAT_BUILDINGS, KIND_TRACK, SW_NONE, "Banhall med glastak", "Välvd europeisk järnvägshall över två rakspår", "tunnelbana banhall glastak station spår", "#475569", false, true, {1.0f, 0.90f, 0.65f}, 2.8f, {0, 1.35f * PART_SCALE, L_BASE}, 0, {0,0,0}, {0,0,0}, {0,0,0}},
     {PART_CARGO_SHIP, CAT_SCENERY, KIND_SCENERY, SW_NONE, "Pråm / Lastbåt", "Industriell kanalpråm med timmerlast och styrhytt", "lastbåt pråm båt skepp fartyg hamn omgivning", "#334155", false, false, {0,0,0}, 0, {0,0,0}, 0, {0,0,0}, {0,0,0}, {0,0,0}},
     {PART_WOOD_ANIMALS, CAT_SCENERY, KIND_SCENERY, SW_NONE, "Betande kor", "Tre små svenska H0-kor till beteshagen", "trädjur kor djur bondgård hage omgivning", "#78350F", false, false, {0,0,0}, 0, {0,0,0}, 0, {0,0,0}, {0,0,0}, {0,0,0}},
+    {PART_FLEX, CAT_TRACKS, KIND_TRACK, SW_NONE, "Flexräls (Koppla ihop)", "Böjbar skarv- och broräls som alltid kopplar ihop två öppna ändar", "flex flexräls koppla ihop skarv spår räls bro backe", "#10B981", false, false, {0,0,0}, 0, {0,0,0}, 0, {0,0,0}, {0,0,0}, {0,0,0}},
 };
 
 static const PartDef BRIO_PARTS[PART_COUNT] = {
@@ -166,6 +167,7 @@ static const PartDef BRIO_PARTS[PART_COUNT] = {
     {PART_METRO_STATION, CAT_BUILDINGS, KIND_TRACK, SW_NONE, "Tunnelbanestation", "Rundad grå BRIO-tunnelbanestation med röda dörrar", "tunnelbana metro banhall station spår brio", "#64748B", false, true, {1.0f, 0.90f, 0.65f}, 2.6f, {0, 1.35f * PART_SCALE, L_BASE}, 0, {0,0,0}, {0,0,0}, {0,0,0}},
     {PART_CARGO_SHIP, CAT_SCENERY, KIND_SCENERY, SW_NONE, "Lastbåt", "Marinblå BRIO-lastbåt med röda magnetcontainrar", "lastbåt båt fartyg skepp hamn omgivning brio", "#1E3A5F", false, false, {0,0,0}, 0, {0,0,0}, 0, {0,0,0}, {0,0,0}, {0,0,0}},
     {PART_WOOD_ANIMALS, CAT_SCENERY, KIND_SCENERY, SW_NONE, "Trädjur & savannträd", "Utskuren elefant, zebra och akacieträd i bokträ", "trädjur savann elefant zebra djur omgivning brio", "#CA8A04", false, false, {0,0,0}, 0, {0,0,0}, 0, {0,0,0}, {0,0,0}, {0,0,0}},
+    {PART_FLEX, CAT_TRACKS, KIND_TRACK, SW_NONE, "Flexspår (Koppla ihop)", "Böjbart träspår som alltid kopplar ihop två öppna ändar i valfri höjd", "flex flexspår koppla ihop skarv trä spår räls bro backe brio", "#10B981", false, false, {0,0,0}, 0, {0,0,0}, 0, {0,0,0}, {0,0,0}, {0,0,0}},
 };
 
 const PartDef* get_part_def(TrainSystem sys, i32 partId) {

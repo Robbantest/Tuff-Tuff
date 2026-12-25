@@ -447,7 +447,7 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
     }
   }
   if (!instance) {
-    const { instantiateWasmJs } = await import("./game.wasm.js?v=tuff3");
+    const { instantiateWasmJs } = await import("./game.wasm.js?v=tuff4");
     instance = instantiateWasmJs(imports);
   }
 

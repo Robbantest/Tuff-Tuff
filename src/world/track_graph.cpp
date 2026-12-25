@@ -309,7 +309,105 @@ void TrackGraph::buildTemplate(i32 partId, TrackPiece& out) {
     }
 }
 
+static Vec3 evalHermitePos(const TrackPath& p, f32 u) {
+    f32 u2 = u * u;
+    f32 u3 = u2 * u;
+    f32 h00 = 2.0f * u3 - 3.0f * u2 + 1.0f;
+    f32 h10 = u3 - 2.0f * u2 + u;
+    f32 h01 = -2.0f * u3 + 3.0f * u2;
+    f32 h11 = u3 - u2;
+    return p.localP0 * h00 + p.localT0 * h10 + p.localP1 * h01 + p.localT1 * h11;
+}
+
+static Vec3 evalHermiteDeriv(const TrackPath& p, f32 u) {
+    f32 u2 = u * u;
+    f32 d00 = 6.0f * u2 - 6.0f * u;
+    f32 d10 = 3.0f * u2 - 4.0f * u + 1.0f;
+    f32 d01 = -6.0f * u2 + 6.0f * u;
+    f32 d11 = 3.0f * u2 - 2.0f * u;
+    return p.localP0 * d00 + p.localT0 * d10 + p.localP1 * d01 + p.localT1 * d11;
+}
+
+bool TrackGraph::buildFlexTemplate(const Vec3& posA, const Vec3& dirA,
+                                   const Vec3& posB, const Vec3& dirB, TrackPiece& out) {
+    Vec3 delta = posB - posA;
+    f32 dist3D = delta.length();
+    if (dist3D < 0.04f * PART_SCALE) return false;
+
+    memset(&out, 0, sizeof(out));
+    out.partId = PART_FLEX;
+    out.pos = posA;
+    out.rotY = 0.0f;
+    out.switchKind = SW_NONE;
+    out.numBranches = 1;
+    out.activeBranch = 0;
+    out.isBumper = false;
+    out.numPorts = 2;
+    out.numPaths = 1;
+    for (int i = 0; i < 2; ++i) {
+        out.ports[i].connectedTrackId = -1;
+        out.ports[i].connectedPortIdx = -1;
+    }
+
+    Vec3 d0 = Vec3(dirA.x, 0.0f, dirA.z);
+    if (d0.lengthSq() < 1e-6f) d0 = {0, 0, 1};
+    else d0 = d0.normalized();
+
+    Vec3 d1 = Vec3(-dirB.x, 0.0f, -dirB.z);
+    if (d1.lengthSq() < 1e-6f) d1 = {0, 0, 1};
+    else d1 = d1.normalized();
+
+    f32 distXZ = m_sqrtf(delta.x * delta.x + delta.z * delta.z);
+    f32 align = 1.0f;
+    if (distXZ > 1e-4f) {
+        Vec3 chord(delta.x / distXZ, 0.0f, delta.z / distXZ);
+        align = 0.5f * (d0.dot(chord) + d1.dot(chord));
+    }
+    f32 factor = 1.0f + (1.0f - m_clamp(align, -0.5f, 1.0f)) * 0.85f;
+    f32 k = m_max(dist3D * factor, 0.15f * PART_SCALE);
+    if (align < 0.1f) {
+        k = m_max(k, CURVE_R * 1.25f);
+    }
+
+    TrackPath& p = out.paths[0];
+    p.portA = 0;
+    p.portB = 1;
+    p.isArc = false;
+    p.isRamp = false;
+    p.isSpline = true;
+    p.localP0 = {0, 0, 0};
+    p.localP1 = delta;
+    p.localT0 = d0 * k;
+    p.localT1 = d1 * k;
+
+    p.arcTable[0] = 0.0f;
+    Vec3 prev = p.localP0;
+    f32 accum = 0.0f;
+    for (int i = 1; i <= 16; ++i) {
+        f32 u = (f32)i / 16.0f;
+        Vec3 cur = evalHermitePos(p, u);
+        accum += (cur - prev).length();
+        p.arcTable[i] = accum;
+        prev = cur;
+    }
+    p.length = accum;
+
+    updateWorldGeometry(out);
+    return true;
+}
+
 void TrackGraph::updateWorldGeometry(TrackPiece& tp) {
+    if (tp.partId == PART_FLEX) {
+        tp.numPorts = 2;
+        const TrackPath& p = tp.paths[0];
+        tp.ports[0].worldPos = tp.pos + p.localP0;
+        Vec3 t0XZ(p.localT0.x, 0.0f, p.localT0.z);
+        tp.ports[0].worldDir = (t0XZ.lengthSq() > 1e-6f) ? (-t0XZ.normalized()) : Vec3(0, 0, -1);
+        tp.ports[1].worldPos = tp.pos + p.localP1;
+        Vec3 t1XZ(p.localT1.x, 0.0f, p.localT1.z);
+        tp.ports[1].worldDir = (t1XZ.lengthSq() > 1e-6f) ? t1XZ.normalized() : Vec3(0, 0, 1);
+        return;
+    }
     Vec3 lp[4], ld[4];
     i32 cnt = 0;
     getLocalPorts(tp.partId, lp, ld, cnt);
@@ -329,7 +427,24 @@ TrackPointSample TrackGraph::evaluatePath(const TrackPiece& tp, i32 pathIdx, f32
     f32 t = (p.length > 1e-5f) ? (clampedS / p.length) : 0.0f;
 
     Vec3 lPos, lTan;
-    if (p.isRamp) {
+    if (p.isSpline) {
+        // Invert arcTable[17] for uniform-speed sampling along cubic Hermite spline
+        f32 u = t;
+        for (int i = 0; i < 16; ++i) {
+            f32 s0 = p.arcTable[i];
+            f32 s1 = p.arcTable[i + 1];
+            if (clampedS <= s1 || i == 15) {
+                f32 seg = s1 - s0;
+                f32 frac = (seg > 1e-6f) ? ((clampedS - s0) / seg) : 0.0f;
+                u = ((f32)i + m_clamp(frac, 0.0f, 1.0f)) / 16.0f;
+                break;
+            }
+        }
+        lPos = evalHermitePos(p, u);
+        Vec3 deriv = evalHermiteDeriv(p, u);
+        if (deriv.lengthSq() > 1e-8f) lTan = deriv.normalized();
+        else lTan = (p.localP1 - p.localP0).normalized();
+    } else if (p.isRamp) {
         f32 st = m_smoothstep(t);
         f32 dst = 6.0f * t * (1.0f - t);
         lPos = {
@@ -383,6 +498,27 @@ i32 TrackGraph::addPiece(i32 partId, const Vec3& pos, f32 rotY, i32 activeBranch
     return tp.id;
 }
 
+i32 TrackGraph::addFlexPiece(i32 trackA, i32 portA, i32 trackB, i32 portB) {
+    if (trackA == trackB && portA == portB) return -1;
+    const TrackPiece* ta = findById(trackA);
+    const TrackPiece* tb = findById(trackB);
+    if (!ta || !tb) return -1;
+    if (portA < 0 || portA >= ta->numPorts) return -1;
+    if (portB < 0 || portB >= tb->numPorts) return -1;
+    if (ta->ports[portA].connectedTrackId != -1) return -1;
+    if (tb->ports[portB].connectedTrackId != -1) return -1;
+
+    TrackPiece tp;
+    if (!buildFlexTemplate(ta->ports[portA].worldPos, ta->ports[portA].worldDir,
+                           tb->ports[portB].worldPos, tb->ports[portB].worldDir, tp)) {
+        return -1;
+    }
+    tp.id = nextId++;
+    pieces.push(tp);
+    reconnectAll();
+    return tp.id;
+}
+
 bool TrackGraph::removePiece(i32 id) {
     for (usize i = 0; i < pieces.size(); ++i) {
         if (pieces[i].id == id) {
@@ -412,7 +548,7 @@ void TrackGraph::reconnectAll() {
                     // Full 3D distance check so ground tracks never falsely connect to elevated tracks overhead!
                     f32 dist = (a.ports[pa].worldPos - b.ports[pb].worldPos).length();
                     f32 dot = a.ports[pa].worldDir.dot(b.ports[pb].worldDir);
-                    if (dist <= CONNECT_EPS && dot <= -0.92f) {
+                    if (dist <= CONNECT_EPS && dot <= -0.90f) {
                         a.ports[pa].connectedTrackId = b.id;
                         a.ports[pa].connectedPortIdx = pb;
                         b.ports[pb].connectedTrackId = a.id;
@@ -460,6 +596,28 @@ static bool trySnapToPort(i32 partId, const Vec3 lp[4], const Vec3 ld[4], i32 my
     return false;
 }
 
+static bool otherPortClosesGap(const Vec<TrackPiece>& pieces, const Vec3 lp[4], const Vec3 ld[4],
+                               const SnapResult& cand) {
+    i32 other = 1 - cand.myPortIdx;
+    Mat4 m = Mat4::translate(cand.pos) * Mat4::rotateY(cand.rotY);
+    Mat4 r = Mat4::rotateY(cand.rotY);
+    Vec3 opPos = m.transformPoint(lp[other]);
+    Vec3 opDir = r.transformDir(ld[other]).normalized();
+    const f32 tol = CONNECT_EPS * 1.5f;
+    for (usize i = 0; i < pieces.size(); ++i) {
+        const TrackPiece& tp = pieces[i];
+        for (int p = 0; p < tp.numPorts; ++p) {
+            if (tp.ports[p].connectedTrackId != -1) continue;
+            if (tp.id == cand.targetTrackId && p == cand.targetPortIdx) continue;
+            if ((opPos - tp.ports[p].worldPos).length() <= tol &&
+                opDir.dot(tp.ports[p].worldDir) <= -0.90f) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 SnapResult TrackGraph::computeSnap(i32 partId, const Vec3& cursorWorld, f32 manualRotY, i32 myPortIdx) const {
     SnapResult res;
     res.snapped = false;
@@ -484,6 +642,14 @@ SnapResult TrackGraph::computeSnap(i32 partId, const Vec3& cursorWorld, f32 manu
             if (d < bestDist) {
                 SnapResult cand;
                 if (trySnapToPort(partId, lp, ld, myCount, tp, p, myPortIdx, cand)) {
+                    // Dual-port auto-orient: prefer flipping 2-port pieces when that closes both ends!
+                    if (myCount == 2 && !otherPortClosesGap(pieces, lp, ld, cand)) {
+                        SnapResult alt;
+                        if (trySnapToPort(partId, lp, ld, myCount, tp, p, 1 - cand.myPortIdx, alt) &&
+                            otherPortClosesGap(pieces, lp, ld, alt)) {
+                            cand = alt;
+                        }
+                    }
                     bestDist = d;
                     res = cand;
                 }
@@ -521,6 +687,14 @@ SnapResult TrackGraph::computeSnapRay(i32 partId, const Ray& ray, f32 manualRotY
             if (d < bestDist) {
                 SnapResult cand;
                 if (trySnapToPort(partId, lp, ld, myCount, tp, p, myPortIdx, cand)) {
+                    // Dual-port auto-orient: prefer flipping 2-port pieces when that closes both ends!
+                    if (myCount == 2 && !otherPortClosesGap(pieces, lp, ld, cand)) {
+                        SnapResult alt;
+                        if (trySnapToPort(partId, lp, ld, myCount, tp, p, 1 - cand.myPortIdx, alt) &&
+                            otherPortClosesGap(pieces, lp, ld, alt)) {
+                            cand = alt;
+                        }
+                    }
                     bestDist = d;
                     res = cand;
                 }
@@ -544,6 +718,37 @@ OpenPortHit TrackGraph::findOpenPortNear(const Vec3& cursorWorld, f32 maxDist) c
         for (int p = 0; p < tp.numPorts; ++p) {
             if (tp.ports[p].connectedTrackId != -1) continue;
             f32 d = v3_distXZ(cursorWorld, tp.ports[p].worldPos);
+            if (d < res.dist) {
+                res.found = true;
+                res.trackId = tp.id;
+                res.portIdx = p;
+                res.worldPos = tp.ports[p].worldPos;
+                res.worldDir = tp.ports[p].worldDir;
+                res.dist = d;
+            }
+        }
+    }
+    return res;
+}
+
+OpenPortHit TrackGraph::findOpenPortRay(const Ray& ray, f32 maxDist,
+                                        i32 excludeTrackId, i32 excludePortIdx) const {
+    OpenPortHit res;
+    res.found = false;
+    res.trackId = -1;
+    res.portIdx = -1;
+    res.worldPos = {0, 0, 0};
+    res.worldDir = {0, 0, 1};
+    res.dist = maxDist;
+
+    for (usize i = 0; i < pieces.size(); ++i) {
+        const TrackPiece& tp = pieces[i];
+        for (int p = 0; p < tp.numPorts; ++p) {
+            if (tp.ports[p].connectedTrackId != -1) continue;
+            if (tp.id == excludeTrackId && p == excludePortIdx) continue;
+            Vec3 planeHit;
+            if (!rayIntersectsPlaneY(ray, tp.ports[p].worldPos.y, planeHit)) continue;
+            f32 d = v3_distXZ(planeHit, tp.ports[p].worldPos);
             if (d < res.dist) {
                 res.found = true;
                 res.trackId = tp.id;

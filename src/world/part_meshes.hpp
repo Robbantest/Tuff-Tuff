@@ -20,6 +20,10 @@ struct PartMeshEntry {
     GpuMesh glowMesh;     // Headlight lens / glowing lamp bulb / signal lens
 };
 
+struct TrackPiece;
+
+void buildFlexTrackMesh(GpuMesh& outBase, GpuMesh& outExtra, bool marklin, const TrackPiece& tp);
+
 struct PartMeshLibrary {
     PartMeshEntry entries[2][PART_COUNT]; // [TrainSystem][PartId]
     bool built[2];

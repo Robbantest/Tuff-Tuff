@@ -197,6 +197,18 @@ void GameEngine::init(i32 w, i32 h) {
     camera.init(w, h);
     scenery.init();
     undoStack.init();
+    flexMeshes.init();
+    connectStartTrackId = -1;
+    connectStartPortIdx = -1;
+    memset(&connectHoverPort, 0, sizeof(connectHoverPort));
+    connectHoverPort.trackId = -1;
+    connectHoverPort.portIdx = -1;
+    flexPreviewValid = false;
+    flexPreviewPos = {0, 0, 0};
+    flexPreviewTargetTrackId = -1;
+    flexPreviewTargetPortIdx = -1;
+    flexPreviewBase = {0, 0, {{0,0,0},{0,0,0}}};
+    flexPreviewExtra = {0, 0, {{0,0,0},{0,0,0}}};
     catalogJson.init();
     hudJson.init();
 
@@ -204,6 +216,46 @@ void GameEngine::init(i32 w, i32 h) {
     buildCatalogJson();
     buildHudJson();
     renderer.markLightingDirty();
+}
+
+void GameEngine::clearFlexMeshes() {
+    for (usize i = 0; i < flexMeshes.size(); ++i) {
+        if (flexMeshes[i].base.handle) gl_destroy_mesh(flexMeshes[i].base.handle);
+        if (flexMeshes[i].extra.handle) gl_destroy_mesh(flexMeshes[i].extra.handle);
+    }
+    flexMeshes.clear();
+}
+
+void GameEngine::destroyFlexMeshForTrack(i32 trackId) {
+    for (usize i = 0; i < flexMeshes.size(); ++i) {
+        if (flexMeshes[i].trackId == trackId) {
+            if (flexMeshes[i].base.handle) gl_destroy_mesh(flexMeshes[i].base.handle);
+            if (flexMeshes[i].extra.handle) gl_destroy_mesh(flexMeshes[i].extra.handle);
+            flexMeshes.eraseAt(i);
+            return;
+        }
+    }
+}
+
+void GameEngine::rebuildAllFlexMeshes() {
+    clearFlexMeshes();
+    bool marklin = (system == SYSTEM_MARKLIN);
+    for (usize i = 0; i < track.pieces.size(); ++i) {
+        const TrackPiece& tp = track.pieces[i];
+        if (tp.partId != PART_FLEX) continue;
+        FlexMeshRecord rec;
+        rec.trackId = tp.id;
+        buildFlexTrackMesh(rec.base, rec.extra, marklin, tp);
+        flexMeshes.push(rec);
+    }
+}
+
+void GameEngine::destroyFlexPreview() {
+    if (flexPreviewBase.handle) { gl_destroy_mesh(flexPreviewBase.handle); flexPreviewBase.handle = 0; flexPreviewBase.indexCount = 0; }
+    if (flexPreviewExtra.handle) { gl_destroy_mesh(flexPreviewExtra.handle); flexPreviewExtra.handle = 0; flexPreviewExtra.indexCount = 0; }
+    flexPreviewValid = false;
+    flexPreviewTargetTrackId = -1;
+    flexPreviewTargetPortIdx = -1;
 }
 
 void GameEngine::resize(i32 w, i32 h) {
@@ -214,6 +266,8 @@ void GameEngine::resize(i32 w, i32 h) {
 void GameEngine::selectSystem(TrainSystem sys) {
     system = (sys == SYSTEM_BRIO) ? SYSTEM_BRIO : SYSTEM_MARKLIN;
     partMeshes.ensureBuilt(system);
+    rebuildAllFlexMeshes();
+    destroyFlexPreview();
     if (state == STATE_SYSTEM_SELECT) {
         state = STATE_BUILD;
     }
@@ -223,6 +277,9 @@ void GameEngine::selectSystem(TrainSystem sys) {
 }
 
 void GameEngine::clearLayout() {
+    clearFlexMeshes();
+    destroyFlexPreview();
+    connectStartTrackId = -1;
     track.clear();
     trains.clear();
     scenery.clear();
@@ -234,6 +291,9 @@ void GameEngine::clearLayout() {
 }
 
 void GameEngine::loadDemoLayout() {
+    clearFlexMeshes();
+    destroyFlexPreview();
+    connectStartTrackId = -1;
     track.clear();
     trains.clear();
     scenery.clear();
@@ -314,6 +374,7 @@ void GameEngine::undo() {
     UndoEntry u = undoStack.pop();
     if (u.kind == 0) {
         trains.removeOnTrack(u.id);
+        destroyFlexMeshForTrack(u.id);
         track.removePiece(u.id);
     } else if (u.kind == 1) {
         for (usize i = 0; i < scenery.size(); ++i) {
@@ -417,6 +478,43 @@ void GameEngine::updateHover() {
                 deleteHoverKind = 0;
                 deleteHoverId = th.trackId;
             }
+        }
+        return;
+    }
+
+    if (tool == TOOL_CONNECT) {
+        // Validate start port still exists and is open
+        if (connectStartTrackId != -1) {
+            const TrackPiece* stp = track.findById(connectStartTrackId);
+            if (!stp || connectStartPortIdx < 0 || connectStartPortIdx >= stp->numPorts ||
+                stp->ports[connectStartPortIdx].connectedTrackId != -1) {
+                connectStartTrackId = -1;
+                connectStartPortIdx = -1;
+                destroyFlexPreview();
+            }
+        }
+        connectHoverPort = track.findOpenPortRay(ray, SNAP_RADIUS * 1.8f, connectStartTrackId, connectStartPortIdx);
+        if (connectStartTrackId != -1 && connectHoverPort.found) {
+            if (connectHoverPort.trackId != flexPreviewTargetTrackId ||
+                connectHoverPort.portIdx != flexPreviewTargetPortIdx ||
+                !flexPreviewValid) {
+                destroyFlexPreview();
+                const TrackPiece* stp = track.findById(connectStartTrackId);
+                if (stp) {
+                    TrackPiece temp;
+                    if (TrackGraph::buildFlexTemplate(
+                            stp->ports[connectStartPortIdx].worldPos, stp->ports[connectStartPortIdx].worldDir,
+                            connectHoverPort.worldPos, connectHoverPort.worldDir, temp)) {
+                        buildFlexTrackMesh(flexPreviewBase, flexPreviewExtra, system == SYSTEM_MARKLIN, temp);
+                        flexPreviewPos = temp.pos;
+                        flexPreviewTargetTrackId = connectHoverPort.trackId;
+                        flexPreviewTargetPortIdx = connectHoverPort.portIdx;
+                        flexPreviewValid = true;
+                    }
+                }
+            }
+        } else if (flexPreviewValid) {
+            destroyFlexPreview();
         }
         return;
     }
@@ -538,6 +636,7 @@ void GameEngine::handleLeftClick() {
     if (tool == TOOL_DELETE) {
         if (deleteHoverKind == 0) {
             trains.removeOnTrack(deleteHoverId);
+            destroyFlexMeshForTrack(deleteHoverId);
             track.removePiece(deleteHoverId);
             renderer.markLightingDirty();
             js_play_sfx(SFX_DELETE, 0.55f, 1.0f);
@@ -551,6 +650,35 @@ void GameEngine::handleLeftClick() {
             trains.removeStock(deleteHoverId);
             renderer.markLightingDirty();
             js_play_sfx(SFX_DELETE, 0.55f, 1.0f);
+        }
+        return;
+    }
+
+    if (tool == TOOL_CONNECT) {
+        if (connectStartTrackId == -1) {
+            if (connectHoverPort.found) {
+                connectStartTrackId = connectHoverPort.trackId;
+                connectStartPortIdx = connectHoverPort.portIdx;
+                js_play_sfx(SFX_UI_CLICK, 0.5f, 1.15f);
+            }
+        } else if (connectHoverPort.found) {
+            i32 tid = track.addFlexPiece(connectStartTrackId, connectStartPortIdx,
+                                         connectHoverPort.trackId, connectHoverPort.portIdx);
+            if (tid != -1) {
+                const TrackPiece* tp = track.findById(tid);
+                if (tp) {
+                    FlexMeshRecord rec;
+                    rec.trackId = tid;
+                    buildFlexTrackMesh(rec.base, rec.extra, system == SYSTEM_MARKLIN, *tp);
+                    flexMeshes.push(rec);
+                }
+                undoStack.push({0, tid});
+                connectStartTrackId = -1;
+                connectStartPortIdx = -1;
+                destroyFlexPreview();
+                renderer.markLightingDirty();
+                js_play_sfx(SFX_SNAP, 0.7f, 1.0f);
+            }
         }
         return;
     }
@@ -587,9 +715,26 @@ void GameEngine::handleKey(i32 code, bool down) {
     if (code == KEY_ESC) {
         if (state == STATE_DRIVE_FP || state == STATE_TRANSITION_TO_FP || state == STATE_SELECT_LOCO) {
             exitDriveMode();
+        } else if (tool == TOOL_CONNECT) {
+            if (connectStartTrackId != -1) {
+                connectStartTrackId = -1;
+                connectStartPortIdx = -1;
+                destroyFlexPreview();
+            } else {
+                tool = TOOL_PLACE;
+            }
         } else if (tool == TOOL_DELETE) {
             tool = TOOL_PLACE;
         }
+        return;
+    }
+
+    if (code == KEY_C && state == STATE_BUILD) {
+        tool = (tool == TOOL_CONNECT) ? TOOL_PLACE : TOOL_CONNECT;
+        connectStartTrackId = -1;
+        connectStartPortIdx = -1;
+        destroyFlexPreview();
+        js_play_sfx(SFX_UI_CLICK, 0.45f, 1.05f);
         return;
     }
 
@@ -914,6 +1059,24 @@ void GameEngine::frame(f32 dt) {
         i32 occlFx = isOccl ? 5 : fx;
         f32 occlAlpha = isOccl ? m_lerp(1.0f, 0.20f, tp.occludeFade) : 1.0f;
 
+        if (tp.partId == PART_FLEX) {
+            bool flexElev = (tp.pos.y > 0.05f || (tp.numPorts > 1 && tp.ports[1].worldPos.y > 0.05f));
+            TextureId fBaseTex = (system == SYSTEM_MARKLIN) ? TEX_BALLAST : TEX_BEECHWOOD;
+            for (usize fi = 0; fi < flexMeshes.size(); ++fi) {
+                if (flexMeshes[fi].trackId == tp.id) {
+                    const FlexMeshRecord& rec = flexMeshes[fi];
+                    if (rec.base.handle) {
+                        renderer.submit(rec.base, fBaseTex, m, isOccl ? 5 : fx, 0, 0, occlAlpha, flexElev, isOccl);
+                    }
+                    if (rec.extra.handle) {
+                        renderer.submit(rec.extra, TEX_WHITE, m, occlFx, 0, 0, occlAlpha, flexElev, isOccl);
+                    }
+                    break;
+                }
+            }
+            continue;
+        }
+
         if (isOccl && isRamp) {
             renderer.submit(pm.base, pm.baseTex, m, 5, 0, 0, occlAlpha, true, true);
         } else {
@@ -1046,6 +1209,31 @@ void GameEngine::frame(f32 dt) {
                 }
             }
         }
+    } else if (state == STATE_BUILD && tool == TOOL_CONNECT) {
+        f32 pulse = 0.80f + 0.20f * m_sinf(time * 6.5f);
+        for (usize i = 0; i < track.pieces.size(); ++i) {
+            const TrackPiece& tp = track.pieces[i];
+            for (int p = 0; p < tp.numPorts; ++p) {
+                if (tp.ports[p].connectedTrackId != -1) continue;
+                bool isStart = (tp.id == connectStartTrackId && p == connectStartPortIdx);
+                bool isHov = connectHoverPort.found && (tp.id == connectHoverPort.trackId && p == connectHoverPort.portIdx);
+                Vec4 col = isStart ? Vec4(1.0f, 0.80f, 0.14f, 0.98f)
+                         : isHov   ? Vec4(0.14f, 0.98f, 0.52f, 0.98f)
+                                   : Vec4(0.24f, 0.86f, 1.0f, 0.78f);
+                f32 sc = (isStart || isHov ? 1.32f : 0.95f) * PART_SCALE * pulse;
+                renderer.addChevron3D(tp.ports[p].worldPos + Vec3(0, 0.30f * PART_SCALE, 0), tp.ports[p].worldDir, sc, col);
+            }
+        }
+        if (flexPreviewValid) {
+            Mat4 fm = Mat4::translate(flexPreviewPos);
+            TextureId fBaseTex = (system == SYSTEM_MARKLIN) ? TEX_BALLAST : TEX_BEECHWOOD;
+            if (flexPreviewBase.handle) {
+                renderer.submit(flexPreviewBase, fBaseTex, fm, 2, 0, 0, 0.76f, false, true);
+            }
+            if (flexPreviewExtra.handle) {
+                renderer.submit(flexPreviewExtra, TEX_WHITE, fm, 2, 0, 0, 0.72f, false, true);
+            }
+        }
     }
 
     // Draw 3D Glowing Directional Chevron Indicators at Upcoming Junction in 3rd-Person Driving!
@@ -1099,6 +1287,9 @@ void GameEngine::buildHudJson() {
     o.append(",\"undoCount\":"); o.appendInt((i32)undoStack.size());
     o.append(",\"snapped\":"); o.appendBool(lastSnap.snapped);
     o.append(",\"gi\":"); o.appendBool(renderer.giEnabled);
+    i32 cStep = (tool != TOOL_CONNECT) ? 0 : (connectStartTrackId == -1 ? 1 : 2);
+    o.append(",\"connectStep\":"); o.appendInt(cStep);
+    o.append(",\"connectReady\":"); o.appendBool(flexPreviewValid);
 
     // Hovered loco name in SELECT_LOCO mode
     o.append(",\"hoverLoco\":");
@@ -1160,11 +1351,19 @@ WASM_EXPORT("game_select_system") void game_select_system(i32 sysId) { g_game.se
 WASM_EXPORT("game_set_selected_part") void game_set_selected_part(i32 partId) {
     if (partId >= 0 && partId < PART_COUNT) {
         g_game.selectedPartId = partId;
-        g_game.tool = TOOL_PLACE;
+        g_game.connectStartTrackId = -1;
+        g_game.connectStartPortIdx = -1;
+        g_game.destroyFlexPreview();
+        g_game.tool = (partId == PART_FLEX) ? TOOL_CONNECT : TOOL_PLACE;
         g_game.snapPortIdx = 0;
     }
 }
-WASM_EXPORT("game_set_tool") void game_set_tool(i32 toolId) { g_game.tool = (BuildTool)toolId; }
+WASM_EXPORT("game_set_tool") void game_set_tool(i32 toolId) {
+    g_game.tool = (BuildTool)toolId;
+    g_game.connectStartTrackId = -1;
+    g_game.connectStartPortIdx = -1;
+    g_game.destroyFlexPreview();
+}
 WASM_EXPORT("game_rotate_left") void game_rotate_left() { g_game.handleKey(KEY_LEFT, true); }
 WASM_EXPORT("game_rotate_right") void game_rotate_right() { g_game.handleKey(KEY_RIGHT, true); }
 WASM_EXPORT("game_rotate_preview") void game_rotate_preview() { g_game.handleKey(KEY_RIGHT, true); }

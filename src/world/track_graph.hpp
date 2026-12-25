@@ -5,7 +5,7 @@
 #include "world/catalog.hpp"
 
 constexpr f32 SNAP_RADIUS    = 2.4f * PART_SCALE;
-constexpr f32 CONNECT_EPS    = 0.15f * PART_SCALE;
+constexpr f32 CONNECT_EPS    = 0.18f * PART_SCALE;
 constexpr f32 LOOKAHEAD_DIST = 8.0f * PART_SCALE;
 constexpr f32 LOCK_DISTANCE  = 0.72f * PART_SCALE;
 
@@ -21,9 +21,13 @@ struct TrackPath {
     i32 portB;
     bool isArc;
     bool isRamp;
+    bool isSpline;
     // Local frame coordinates (transformed by piece pos/rotY when evaluating)
     Vec3 localP0;
     Vec3 localP1;
+    Vec3 localT0;
+    Vec3 localT1;
+    f32 arcTable[17];
     Vec3 localArcCenter;
     f32 arcRadius;
     f32 startAngle;
@@ -111,10 +115,12 @@ struct TrackGraph {
     const TrackPiece* findById(i32 id) const;
 
     static void buildTemplate(i32 partId, TrackPiece& out);
+    static bool buildFlexTemplate(const Vec3& posA, const Vec3& dirA, const Vec3& posB, const Vec3& dirB, TrackPiece& out);
     static void updateWorldGeometry(TrackPiece& tp);
     static TrackPointSample evaluatePath(const TrackPiece& tp, i32 pathIdx, f32 s);
 
     i32 addPiece(i32 partId, const Vec3& pos, f32 rotY, i32 activeBranch = 0);
+    i32 addFlexPiece(i32 trackA, i32 portA, i32 trackB, i32 portB);
     bool removePiece(i32 id);
     void reconnectAll();
 
@@ -125,6 +131,9 @@ struct TrackGraph {
 
     // Nearest unconnected track port (used for depot/station/signal/lamp auto-snapping)
     OpenPortHit findOpenPortNear(const Vec3& cursorWorld, f32 maxDist = SNAP_RADIUS) const;
+    // Ray-aware nearest unconnected track port (intersects each open port's elevation plane!)
+    OpenPortHit findOpenPortRay(const Ray& ray, f32 maxDist = SNAP_RADIUS,
+                                i32 excludeTrackId = -1, i32 excludePortIdx = -1) const;
 
     // Closest point on any track spline (for placing locomotives & wagons)
     ClosestTrackHit findClosestOnTrack(const Vec3& worldPos, f32 maxDist = 1.6f) const;

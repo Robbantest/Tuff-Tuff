@@ -408,6 +408,88 @@ int main() {
     dmG.freeAll();
     printf("  [18] Demo Växel vänster straight exit from platform verified (err=%.6f)!\n", dmErr);
 
+    // [19] PART_FLEX closes an arbitrary mixed 3D gap (X, Z, yaw, elevation) + bidirectional loco/wagon traversal + Dual-Port Auto-Orient
+    TrackGraph fg; fg.init();
+    i32 fa = fg.addPiece(PART_STRAIGHT, {0.0f, 0.0f, 0.0f}, 0.0f);
+    i32 f1 = snapNext(fg, fa, 1, PART_CURVE_22);
+    i32 f2 = snapNext(fg, f1, 1, PART_CURVE_OUTER_45);
+    i32 f3 = snapNext(fg, f2, 1, PART_STRAIGHT_SHORT);
+    i32 f4 = snapNext(fg, f3, 1, PART_RAMP_PIER);
+    i32 f5 = snapNext(fg, f4, 1, PART_HIGH_BRIDGE);
+    i32 f6 = snapNext(fg, f5, 1, PART_ELEVATED_CURVE_45);
+    const TrackPiece* pA = fg.findById(f6);
+    const TrackPiece* pB = fg.findById(fa);
+    assert(pA && pB);
+    assert(pA->ports[1].connectedTrackId == -1);
+    assert(pB->ports[0].connectedTrackId == -1);
+    // Verify genuine 3D mismatch (elevation + lateral/angle gap)
+    assert(fabsf(pA->ports[1].worldPos.y - pB->ports[0].worldPos.y) > H_ELEV * 0.9f);
+    i32 fx = fg.addFlexPiece(f6, 1, fa, 0);
+    assert(fx > 0);
+    const TrackPiece* pfx = fg.findById(fx);
+    const TrackPiece* pA2 = fg.findById(f6);
+    const TrackPiece* pB2 = fg.findById(fa);
+    assert(pfx && pfx->partId == PART_FLEX && pfx->numPorts == 2 && pfx->numPaths == 1);
+    assert(pfx->paths[0].isSpline);
+    assert(pA2->ports[1].connectedTrackId == fx && pB2->ports[0].connectedTrackId == fx);
+    assert(pfx->ports[0].connectedTrackId == f6 && pfx->ports[1].connectedTrackId == fa);
+    f32 endErrA = (pfx->ports[0].worldPos - pA2->ports[1].worldPos).length();
+    f32 endErrB = (pfx->ports[1].worldPos - pB2->ports[0].worldPos).length();
+    assert(endErrA < 1e-4f && endErrB < 1e-4f);
+    f32 dotA = pfx->ports[0].worldDir.dot(pA2->ports[1].worldDir);
+    f32 dotB = pfx->ports[1].worldDir.dot(pB2->ports[0].worldDir);
+    assert(dotA <= -0.999f && dotB <= -0.999f);
+    // Verify spline tangent & endpoint continuity via evaluatePath
+    TrackPointSample fs0 = TrackGraph::evaluatePath(*pfx, 0, 0.0f);
+    TrackPointSample fs1 = TrackGraph::evaluatePath(*pfx, 0, pfx->paths[0].length);
+    assert((fs0.pos - pA2->ports[1].worldPos).length() < 1e-4f);
+    assert((fs1.pos - pB2->ports[0].worldPos).length() < 1e-4f);
+    // Drive a loco + coupled wagon across the flex piece in both directions
+    TrainSim fSim; fSim.init();
+    i32 fLocoId = fSim.addLoco(SYSTEM_MARKLIN, fg, PART_LOCO_1, f6, 0, pA2->paths[0].length * 0.5f, 1);
+    i32 fWagonId = fSim.addWagon(SYSTEM_MARKLIN, fg, PART_WAGON_PASSENGER, f6, 0, pA2->paths[0].length * 0.1f, 1);
+    fSim.autoCoupleAll(fg);
+    RollingStock* fl = fSim.findById(fLocoId);
+    RollingStock* fw = fSim.findById(fWagonId);
+    assert(fl && fw && fw->coupledToLocoId == fLocoId);
+    f32 flexLen = pfx->paths[0].length;
+    fSim.advanceLoco(fg, *fl, pA2->paths[0].length * 0.5f + flexLen + L_BASE * 0.5f);
+    assert(fl->trackId == fa);
+    // Reverse back across the flex piece into f6
+    fSim.advanceLoco(fg, *fl, -(L_BASE * 0.5f + flexLen + pA2->paths[0].length * 0.5f));
+    assert(fl->trackId == f6);
+    // Also verify driving onto the flex mid-span keeps finite coords
+    fSim.advanceLoco(fg, *fl, pA2->paths[0].length * 0.5f + flexLen * 0.5f);
+    assert(fl->trackId == fx);
+    assert(isfinite(fl->worldPos.x) && isfinite(fl->worldPos.y) && isfinite(fl->worldPos.z));
+    fSim.freeAll();
+    fg.freeAll();
+
+    // Dual-Port Auto-Orient: snap a 2-port PART_CURVE_45 to close a 2-port gap even with flipped manualRotY/myPortIdx
+    TrackGraph ag; ag.init();
+    i32 ao0 = ag.addPiece(PART_CURVE_45, {0.0f, 0.0f, 0.0f}, 0.0f);
+    i32 ao1 = snapNext(ag, ao0, 1, PART_CURVE_45);
+    i32 ao2 = snapNext(ag, ao1, 1, PART_CURVE_45);
+    i32 ao3 = snapNext(ag, ao2, 1, PART_CURVE_45);
+    i32 ao4 = snapNext(ag, ao3, 1, PART_CURVE_45);
+    i32 ao5 = snapNext(ag, ao4, 1, PART_CURVE_45);
+    i32 ao6 = snapNext(ag, ao5, 1, PART_CURVE_45);
+    // Gap between ao6.port[1] and ao0.port[0] is exactly one PART_CURVE_45.
+    // Snap using the *opposite* port index (myPortIdx = 1) and arbitrary manual rot; auto-orient must close BOTH ends!
+    const TrackPiece* pao6 = ag.findById(ao6);
+    const TrackPiece* pao0 = ag.findById(ao0);
+    SnapResult srClose = ag.computeSnap(PART_CURVE_45, pao6->ports[1].worldPos, 1.23f, 1);
+    assert(srClose.snapped);
+    i32 ao7 = ag.addPiece(PART_CURVE_45, srClose.pos, srClose.rotY, 0);
+    ag.reconnectAll();
+    assert(ag.findById(ao7)->ports[0].connectedTrackId >= 0);
+    assert(ag.findById(ao7)->ports[1].connectedTrackId >= 0);
+    assert(pao6->ports[1].connectedTrackId == ao7);
+    assert(pao0->ports[0].connectedTrackId == ao7);
+    ag.freeAll();
+    printf("  [19] PART_FLEX 3D spline closure, bidirectional traversal & dual-port auto-orient verified (len=%.3f, err=%.6f/%.6f)!\n",
+           flexLen, endErrA, endErrB);
+
     printf("ALL TESTS PASSED!\n");
     return 0;
 }

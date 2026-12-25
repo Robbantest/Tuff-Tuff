@@ -347,6 +347,90 @@ void MeshBuilder::addExtrudedArc(const Vec2* profile, int profCount, bool closed
     }
 }
 
+void MeshBuilder::addExtrudedSpline(const Vec2* profile, int profCount, bool closed,
+                                    const Vec3* pts, const Vec3* tans, int ptCount,
+                                    const MatStyle& st, f32 uvLenScale) {
+    if (ptCount < 2 || profCount < 2) return;
+    Vec3 up(0, 1, 0);
+    int segCount = closed ? profCount : (profCount - 1);
+
+    f32 vPrev = 0.0f;
+    for (int k = 0; k < ptCount - 1; ++k) {
+        Vec3 p0 = pts[k];
+        Vec3 p1 = pts[k + 1];
+        f32 segLen = (p1 - p0).length();
+        f32 vNext = vPrev + segLen * uvLenScale;
+
+        Vec3 f0 = tans[k].normalized();
+        Vec3 f1 = tans[k + 1].normalized();
+        Vec3 r0 = f0.cross(up);
+        if (r0.lengthSq() < 1e-6f) r0 = {1, 0, 0};
+        else r0 = r0.normalized();
+        Vec3 r1 = f1.cross(up);
+        if (r1.lengthSq() < 1e-6f) r1 = {1, 0, 0};
+        else r1 = r1.normalized();
+
+        Vec3 nUp0 = r0.cross(f0).normalized();
+        Vec3 nUp1 = r1.cross(f1).normalized();
+
+        for (int i = 0; i < segCount; ++i) {
+            Vec2 a = profile[i];
+            Vec2 b = profile[(i + 1) % profCount];
+            Vec2 edge = b - a;
+            Vec2 n2 = Vec2(edge.y, -edge.x).normalized();
+            Vec3 n0 = (r0 * n2.x + nUp0 * n2.y).normalized();
+            Vec3 n1 = (r1 * n2.x + nUp1 * n2.y).normalized();
+            f32 uLen = edge.length();
+
+            Vec3 v0 = p0 + r0 * a.x + up * a.y;
+            Vec3 v1 = p0 + r0 * b.x + up * b.y;
+            Vec3 v2 = p1 + r1 * b.x + up * b.y;
+            Vec3 v3 = p1 + r1 * a.x + up * a.y;
+
+            u32 base = (u32)verts.size();
+            addVert(v0, n0, {0.0f, vPrev}, st);
+            addVert(v1, n0, {uLen * 2.0f, vPrev}, st);
+            addVert(v2, n1, {uLen * 2.0f, vNext}, st);
+            addVert(v3, n1, {0.0f, vNext}, st);
+            addTri(base, base + 2, base + 1);
+            addTri(base, base + 3, base + 2);
+        }
+        vPrev = vNext;
+    }
+
+    if (closed && profCount >= 3) {
+        Vec2 c2(0, 0);
+        for (int i = 0; i < profCount; ++i) { c2.x += profile[i].x; c2.y += profile[i].y; }
+        c2 = c2 * (1.0f / (f32)profCount);
+
+        Vec3 fStart = tans[0].normalized();
+        Vec3 rStart = fStart.cross(up);
+        if (rStart.lengthSq() < 1e-6f) rStart = {1, 0, 0};
+        else rStart = rStart.normalized();
+        u32 c0 = (u32)verts.size();
+        addVert(pts[0] + rStart * c2.x + up * c2.y, -fStart, {0.5f, 0.5f}, st);
+        for (int i = 0; i < profCount; ++i) {
+            addVert(pts[0] + rStart * profile[i].x + up * profile[i].y, -fStart, {profile[i].x, profile[i].y}, st);
+        }
+        for (int i = 0; i < profCount; ++i) {
+            addTri(c0, c0 + 1 + (u32)i, c0 + 1 + (u32)((i + 1) % profCount));
+        }
+
+        Vec3 fEnd = tans[ptCount - 1].normalized();
+        Vec3 rEnd = fEnd.cross(up);
+        if (rEnd.lengthSq() < 1e-6f) rEnd = {1, 0, 0};
+        else rEnd = rEnd.normalized();
+        u32 c1 = (u32)verts.size();
+        addVert(pts[ptCount - 1] + rEnd * c2.x + up * c2.y, fEnd, {0.5f, 0.5f}, st);
+        for (int i = 0; i < profCount; ++i) {
+            addVert(pts[ptCount - 1] + rEnd * profile[i].x + up * profile[i].y, fEnd, {profile[i].x, profile[i].y}, st);
+        }
+        for (int i = 0; i < profCount; ++i) {
+            addTri(c1, c1 + 1 + (u32)((i + 1) % profCount), c1 + 1 + (u32)i);
+        }
+    }
+}
+
 void MeshBuilder::addArchBlock(const Vec3& center, f32 width, f32 height, f32 depth,
                                f32 archRadius, f32 archHeight, int segs, const MatStyle& st) {
     f32 hw = width * 0.5f;

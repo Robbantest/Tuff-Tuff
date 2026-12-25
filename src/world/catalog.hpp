@@ -134,6 +134,7 @@ enum PartId : i32 {
     PART_METRO_STATION,
     PART_CARGO_SHIP,
     PART_WOOD_ANIMALS,
+    PART_FLEX,
 
     PART_COUNT
 };

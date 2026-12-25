@@ -78,6 +78,10 @@ struct MeshBuilder {
     void addExtrudedArc(const Vec2* profile, int profCount, bool closed,
                         const Vec3& arcCenter, f32 radius, f32 startAngle, f32 sweepAngle,
                         int segs, const MatStyle& st, f32 uvLenScale = 0.5f);
+    // Extrude a 2D cross-section profile along a 3D polyline with level horizontal right vector
+    void addExtrudedSpline(const Vec2* profile, int profCount, bool closed,
+                           const Vec3* pts, const Vec3* tans, int ptCount,
+                           const MatStyle& st, f32 uvLenScale = 0.5f);
 
     // Flat arch bridge/tunnel wall along Z axis
     void addArchBlock(const Vec3& center, f32 width, f32 height, f32 depth,

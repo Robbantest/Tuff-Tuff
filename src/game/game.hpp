@@ -17,8 +17,9 @@ enum GameState : i32 {
 };
 
 enum BuildTool : i32 {
-    TOOL_PLACE  = 0,
-    TOOL_DELETE = 1
+    TOOL_PLACE   = 0,
+    TOOL_DELETE  = 1,
+    TOOL_CONNECT = 2
 };
 
 struct SceneryInstance {
@@ -32,6 +33,12 @@ struct SceneryInstance {
 struct UndoEntry {
     i32 kind; // 0=track, 1=scenery, 2=stock
     i32 id;
+};
+
+struct FlexMeshRecord {
+    i32 trackId;
+    GpuMesh base;
+    GpuMesh extra;
 };
 
 struct GameEngine {
@@ -53,6 +60,18 @@ struct GameEngine {
     Vec<SceneryInstance> scenery;
     Vec<UndoEntry> undoStack;
     i32 nextSceneryId;
+
+    // Per-instance procedural flex track meshes & connect-tool state
+    Vec<FlexMeshRecord> flexMeshes;
+    i32 connectStartTrackId;
+    i32 connectStartPortIdx;
+    OpenPortHit connectHoverPort;
+    bool flexPreviewValid;
+    Vec3 flexPreviewPos;
+    i32 flexPreviewTargetTrackId;
+    i32 flexPreviewTargetPortIdx;
+    GpuMesh flexPreviewBase;
+    GpuMesh flexPreviewExtra;
 
     // Input state
     f32 mouseNormX;
@@ -90,6 +109,11 @@ struct GameEngine {
     void clearLayout();
     void undo();
 
+    void clearFlexMeshes();
+    void destroyFlexMeshForTrack(i32 trackId);
+    void rebuildAllFlexMeshes();
+    void destroyFlexPreview();
+
     void frame(f32 dt);
     void updateHover();
     void handleLeftClick();
@@ -117,5 +141,6 @@ enum GameKey : i32 {
     KEY_R = 9,
     KEY_F = 10,
     KEY_ESC = 11,
-    KEY_DEL = 12
+    KEY_DEL = 12,
+    KEY_C = 13
 };

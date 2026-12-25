@@ -6,7 +6,7 @@ Guide for continuing work on **Tågbana '94**, a 3D Märklin & Brio model-railwa
 
 - **Stack**: Freestanding **C++20** compiled to **WebAssembly** (`web/game.wasm`) + CSP-safe base64 JS fallback (`web/game.wasm.js`), rendered with a **custom WebGL2 forward renderer** (shadow mapping, RSM-based Global Illumination, procedural textures, see-through occlusion cutaway, particle smoke).
 - **Repository**: `Robbantest/Tuff-Tuff` (https://github.com/Robbantest/Tuff-Tuff, branch `main`, public). Live GitHub Pages: https://robbantest.github.io/Tuff-Tuff/.
-- **Catalog**: **60 parts** (`PART_COUNT`), shared topology across **Märklin** (`SYSTEM_MARKLIN`) and **Brio** (`SYSTEM_BRIO`) with distinct names, descriptions, materials, textures, and procedural 3D meshes per system.
+- **Catalog**: **61 parts** (`PART_COUNT`), shared topology across **Märklin** (`SYSTEM_MARKLIN`) and **Brio** (`SYSTEM_BRIO`) with distinct names, descriptions, materials, textures, and procedural 3D meshes per system.
 
 ## Build, Test & Preview Workflow
 
@@ -16,21 +16,21 @@ Run commands from the repository root:
   ```bash
   make -j$(nproc)
   ```
-  Compiles `src/**/*.cpp` → `web/game.wasm` (currently **337 KB**) and regenerates `web/game.wasm.js` (currently **1606 KB**, 25 imports, CSP-safe) via `scripts/gen_wasm_js.py`.
+  Compiles `src/**/*.cpp` → `web/game.wasm` (currently **358 KB**) and regenerates `web/game.wasm.js` (currently **1706 KB**, 26 imports, CSP-safe) via `scripts/gen_wasm_js.py`.
 - **Unit tests**:
   ```bash
   make test
   ```
-  Compiles and runs `build/test_track` (`tests/test_track.cpp` + `catalog.cpp`, `track_graph.cpp`, `train_sim.cpp` with `-DHOST_TEST`). Currently **17/17** tests pass.
+  Compiles and runs `build/test_track` (`tests/test_track.cpp` + `catalog.cpp`, `track_graph.cpp`, `train_sim.cpp` with `-DHOST_TEST`). Currently **19/19** tests pass.
 - **Preview server**:
   ```bash
   python3 -m http.server 8090 --directory web
   ```
   Launch as a background daemon (`IsDaemon: true`) when serving for preview. Bookmark `http://localhost:8090` in the preview `.url.json` artifact, and instruct the user to reload the Side Panel preview (**Tågbana '94**) — **never** tell the user to open `localhost` directly.
 - **Cache busting**: Whenever you rebuild or update JS/WASM modules, keep the `?v=` query string **in sync** across:
-  - `web/index.html` (`./app.js?v=tuff3`, `./style.css?v=tuff3`)
-  - `web/app.js` (`./bridge.js?v=tuff3`)
-  - `web/bridge.js` (`./game.wasm.js?v=tuff3`)
+  - `web/index.html` (`./app.js?v=tuff4`, `./style.css?v=tuff4`)
+  - `web/app.js` (`./bridge.js?v=tuff4`)
+  - `web/bridge.js` (`./game.wasm.js?v=tuff4`)
 - **Browser visual verification**:
   - Test `http://localhost:8090/?jsfallback=1&v=<tag>` at viewport `800×480` (verifies the CSP-safe JS fallback used by the Side Panel).
   - *SwiftShader tip*: Under software rendering with `?jsfallback=1`, `GI: På` can cause `capturePage` timeouts. If that happens, temporarily toggle `GI: Av` only for screenshot capture and mention it clearly in your reply. Leave `GI: På` as the default in code.
@@ -58,17 +58,17 @@ Run commands from the repository root:
 │   │   ├── textures.hpp / .cpp # Procedural textures (ballast, beechwood, brick, plaster, roof tiles, grass, pine floor, backdrop)
 │   │   └── renderer.hpp / .cpp # Frame queues, shadow/RSM/main passes, particles, 3D junction chevrons
 │   ├── world/
-│   │   ├── catalog.hpp / .cpp  # PartId enum (60 parts), PartDef tables for Märklin & Brio, JSON export
-│   │   ├── track_graph.hpp/.cpp# Port definitions, snap math, curves/ramps/switches, junction lookahead & lock-in
+│   │   ├── catalog.hpp / .cpp  # PartId enum (61 parts), PartDef tables for Märklin & Brio, JSON export
+│   │   ├── track_graph.hpp/.cpp# Port definitions, snap math, dual-port auto-orient, Flexräls splines, junction lookahead & lock-in
 │   │   ├── train_sim.hpp / .cpp# Rolling stock simulation, cruise control, 0.8s reversal pause, wagon branch history
 │   │   ├── surface_snap.hpp    # Raycast support surfaces (station platform, tunnel roof, plazas)
-│   │   ├── part_meshes.hpp/.cpp# Procedural 3D geometry for all 60 parts (both systems) + depot door leaves
+│   │   ├── part_meshes.hpp/.cpp# Procedural 3D geometry for all 61 parts (both systems) + Flexräls spline & depot doors
 │   │   └── room_90s.hpp / .cpp # 1990s Swedish bedroom walls, pine floor, bed, bookshelf, Märklin grass board & backdrop
 │   └── game/
 │       ├── camera.hpp / .cpp   # Orbit, WASD pan, zoom, smooth 3rd-person transition & chase camera
 │       └── game.hpp / .cpp     # GameEngine state machine, demo layout, occlusion fading, depot doors, WASM exports
 ├── tests/
-│   └── test_track.cpp          # 17 host-side unit tests for track math, snapping, switches, sim, occlusion, depot
+│   └── test_track.cpp          # 19 host-side unit tests for track math, snapping, switches, sim, occlusion, depot, flex track
 └── web/
     ├── index.html              # Swedish UI shell, overlays, toolbar, drawer, driving HUD
     ├── style.css               # UI styling (including teal active state for #btn-gi.active)
@@ -139,16 +139,17 @@ Run commands from the repository root:
 
 ## Current Status
 
-- All **60 parts** implemented and styled for both Märklin and Brio (including `PART_RED_TUNNEL`, `PART_METRO_STATION`, `PART_CARGO_SHIP`, `PART_WOOD_ANIMALS`).
+- All **61 parts** implemented and styled for both Märklin and Brio (including `PART_RED_TUNNEL`, `PART_METRO_STATION`, `PART_CARGO_SHIP`, `PART_WOOD_ANIMALS`, and procedural `PART_FLEX`).
 - Recent completed & visually verified fixes:
   - Authentic Brio overhaul with curved smooth roofs (`addVaultTube` / fixed `rotateZ` tilt).
   - Solid grey steam locomotive boiler (`addCylinder` winding fix).
   - Drive-through `PART_DEPOT` (`KIND_TRACK`, 2× `Rakspår`) with auto-opening/closing double doors on both ends in both Märklin and Brio.
-  - Demo starts with only `PART_LOCO_1` at `Tågstation`.
+  - Demo starts with only `PART_LOCO_1` at `Tågstation`, with `c0` as `PART_SWITCH_LEFT` providing an open straight exit from the platform.
   - Both Märklin & Brio bumpers correctly oriented (`-Z` facing incoming train).
   - Z-fighting eliminated across `addBeveledBox`, Brio plaque trees & safari animals, Brio joints/arc grooves, switches/crossings, and building plinths/corner boards/windows (`PART_STATION`, `PART_STUGA`, `PART_SIGNAL_BOX`, `PART_CHURCH`, `PART_VILLA`, `PART_KIOSK`, `PART_BARN`, `PART_ROWHOUSE`).
   - Left-aligned wooden **TUFF-TUFF** main menu with inline SVG logo, `ÄVENTYRET PÅ RÄLS`, green `SPELA` button (opens Märklin/Brio selector), `BANOR`, `INSTÄLLNINGAR` (quality/DPR, GI, audio persisted in `localStorage`), `AVSLUTA`, corner mute/`i` buttons, and topbar `☰ Meny`.
   - Performance optimizations: 5-tap PCF shadow, 8-tap RSM GI (distance-skipped >22 units), cached shadow/RSM passes driven by `markLightingDirty()` & `sceneDynamic`, texture-sorted opaque draws, deduplicated uniforms/WebGL state binds, cached TypedArray views, `bufferSubData` mesh updates, and zero-thrash `updateHud()`.
-- **Build**: 0 warnings (`web/game.wasm` 337 KB, `web/game.wasm.js` 1606 KB, 25 imports, CSP-safe).
-- **Tests**: **17/17** passing in `make test` (including Test 17 for `PART_DEPOT` ports, snapping, and traversal).
+  - **`PART_FLEX` / `TOOL_CONNECT` (`🔗 Koppla ihop`, hotkey `C`) & Dual-Port Auto-Orient**: Procedural 3D cubic-Hermite spline track bridging any two open track ends across arbitrary X/Z, angle, and elevation (`y = 0` ↔ `H_ELEV`), automatic piers & guardrails on elevated spans, live translucent ghost preview & glowing port chevrons, seamless rebuild on Märklin ↔ Brio switch, plus relaxed `CONNECT_EPS` (`0.18f * PART_SCALE`, `dot <= -0.90f`) and auto-flipping 2-port snapping.
+- **Build**: 0 warnings (`web/game.wasm` 358 KB, `web/game.wasm.js` 1706 KB, 26 imports, CSP-safe).
+- **Tests**: **19/19** passing in `make test` (including Test 18 for demo `Växel vänster` exit and Test 19 for `PART_FLEX` 3D spline closure, bidirectional loco+wagon traversal & Dual-Port Auto-Orient).
 - **Console errors**: **0** JS/WebGL errors in browser verification.
