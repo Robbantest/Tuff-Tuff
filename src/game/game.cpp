@@ -203,6 +203,7 @@ void GameEngine::init(i32 w, i32 h) {
     loadDemoLayout();
     buildCatalogJson();
     buildHudJson();
+    renderer.markLightingDirty();
 }
 
 void GameEngine::resize(i32 w, i32 h) {
@@ -217,6 +218,7 @@ void GameEngine::selectSystem(TrainSystem sys) {
         state = STATE_BUILD;
     }
     buildCatalogJson();
+    renderer.markLightingDirty();
     js_play_sfx(SFX_UI_CLICK, 0.5f, 1.0f);
 }
 
@@ -227,6 +229,7 @@ void GameEngine::clearLayout() {
     undoStack.clear();
     activeLocoId = -1;
     hoveredLocoId = -1;
+    renderer.markLightingDirty();
     js_play_sfx(SFX_DELETE, 0.45f, 0.9f);
 }
 
@@ -303,6 +306,7 @@ void GameEngine::loadDemoLayout() {
     addScenery(scenery, nextSceneryId, PART_ROCK, {-4.4f * PART_SCALE, 0, -1.8f * PART_SCALE}, 1.9f);
     addScenery(scenery, nextSceneryId, PART_LAMP, {1.2f * PART_SCALE, 0, -4.15f * PART_SCALE}, 0.0f);
     addScenery(scenery, nextSceneryId, PART_LAMP, {-6.2f * PART_SCALE, 0, 0.2f * PART_SCALE}, 0.0f);
+    renderer.markLightingDirty();
 }
 
 void GameEngine::undo() {
@@ -318,6 +322,7 @@ void GameEngine::undo() {
     } else if (u.kind == 2) {
         trains.removeStock(u.id);
     }
+    renderer.markLightingDirty();
     js_play_sfx(SFX_DELETE, 0.4f, 1.05f);
 }
 
@@ -534,14 +539,17 @@ void GameEngine::handleLeftClick() {
         if (deleteHoverKind == 0) {
             trains.removeOnTrack(deleteHoverId);
             track.removePiece(deleteHoverId);
+            renderer.markLightingDirty();
             js_play_sfx(SFX_DELETE, 0.55f, 1.0f);
         } else if (deleteHoverKind == 1) {
             for (usize i = 0; i < scenery.size(); ++i) {
                 if (scenery[i].id == deleteHoverId) { scenery.eraseAt(i); break; }
             }
+            renderer.markLightingDirty();
             js_play_sfx(SFX_DELETE, 0.55f, 1.0f);
         } else if (deleteHoverKind == 2) {
             trains.removeStock(deleteHoverId);
+            renderer.markLightingDirty();
             js_play_sfx(SFX_DELETE, 0.55f, 1.0f);
         }
         return;
@@ -568,6 +576,7 @@ void GameEngine::handleLeftClick() {
         undoStack.push({1, sid});
         js_play_sfx(system == SYSTEM_BRIO ? SFX_PLACE_WOOD : SFX_PLACE_METAL, 0.5f, 0.95f);
     }
+    renderer.markLightingDirty();
 }
 
 void GameEngine::handleKey(i32 code, bool down) {
@@ -679,10 +688,14 @@ void GameEngine::frame(f32 dt) {
     if (hornCooldown > 0.0f) hornCooldown -= dt;
 
     // 0. Keep all moving trains running across build mode, transitions, loco select, and driving!
+    bool dyn = false;
     if (state != STATE_SYSTEM_SELECT) {
         bool driving = (state == STATE_DRIVE_FP);
         trains.update(system, track, dt, driving ? activeLocoId : -1,
                       driving && keys[KEY_UP], driving && keys[KEY_DOWN]);
+        for (usize k = 0; k < trains.stock.size(); ++k) {
+            if (m_fabsf(trains.stock[k].speed) > 0.001f) { dyn = true; break; }
+        }
     }
 
     // 0b. Animate automatic double doors on both ends of every PART_DEPOT when any loco or wagon approaches
@@ -711,9 +724,15 @@ void GameEngine::frame(f32 dt) {
                 }
             }
         }
+        f32 old0 = tp.doorOpen0;
+        f32 old1 = tp.doorOpen1;
         tp.doorOpen0 = m_clamp(tp.doorOpen0 + (want0 ? (dt * 3.4f) : (-dt * 1.8f)), 0.0f, 1.0f);
         tp.doorOpen1 = m_clamp(tp.doorOpen1 + (want1 ? (dt * 3.4f) : (-dt * 1.8f)), 0.0f, 1.0f);
+        if (m_fabsf(tp.doorOpen0 - old0) > 1e-4f || m_fabsf(tp.doorOpen1 - old1) > 1e-4f) {
+            dyn = true;
+        }
     }
+    renderer.sceneDynamic = dyn;
 
     // 1. Update camera according to state
     if (state == STATE_SYSTEM_SELECT) {
@@ -1122,7 +1141,20 @@ void GameEngine::buildHudJson() {
 WASM_EXPORT("game_init") void game_init(i32 w, i32 h) { g_game.init(w, h); }
 WASM_EXPORT("game_resize") void game_resize(i32 w, i32 h) { g_game.resize(w, h); }
 WASM_EXPORT("game_frame") void game_frame(f32 dt) { g_game.frame(dt); }
-WASM_EXPORT("game_set_gi") void game_set_gi(i32 enabled) { g_game.renderer.giEnabled = (enabled != 0); }
+WASM_EXPORT("game_set_gi") void game_set_gi(i32 enabled) {
+    g_game.renderer.giEnabled = (enabled != 0);
+    g_game.renderer.markLightingDirty();
+}
+WASM_EXPORT("game_set_quality") void game_set_quality(i32 q) {
+    g_game.renderer.qualityLevel = m_clamp(q, 0, 2);
+    g_game.renderer.markLightingDirty();
+}
+WASM_EXPORT("game_return_to_menu") void game_return_to_menu() {
+    g_game.state = STATE_SYSTEM_SELECT;
+    g_game.activeLocoId = -1;
+    g_game.hoveredLocoId = -1;
+    g_game.renderer.markLightingDirty();
+}
 
 WASM_EXPORT("game_select_system") void game_select_system(i32 sysId) { g_game.selectSystem((TrainSystem)sysId); }
 WASM_EXPORT("game_set_selected_part") void game_set_selected_part(i32 partId) {

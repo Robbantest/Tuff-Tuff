@@ -3,64 +3,260 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tågbana '94 — Märklin &amp; Brio</title>
+  <title>Tuff-Tuff — Äventyret på räls</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="./style.css?v=gi2" />
+  <link rel="stylesheet" href="./style.css?v=tuff1" />
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- System Selection Overlay over the live orbiting 90s Swedish bedroom -->
-  <div id="system-overlay" class="overlay">
-    <div class="system-modal">
-      <div class="brand-badge">SVERIGE 1994</div>
-      <h1>Tågbana <span>'94</span></h1>
-      <p class="subtitle">Bygg din egen modelljärnväg mitt i pojkrummet och kör dina lok längs banan!</p>
-      <div class="system-cards">
-        <button id="btn-pick-marklin" class="sys-card marklin" type="button">
-          <div class="sys-icon">
-            <svg viewBox="0 0 64 40" aria-hidden="true">
-              <rect x="4" y="28" width="56" height="5" rx="2" fill="#475569"/>
-              <rect x="8" y="24" width="48" height="4" fill="#cbd5e1"/>
-              <rect x="12" y="10" width="38" height="15" rx="3" fill="#ea580c"/>
-              <rect x="12" y="18" width="38" height="3" fill="#f8fafc"/>
-              <rect x="16" y="12" width="10" height="5" rx="1" fill="#1e293b"/>
-              <rect x="36" y="12" width="10" height="5" rx="1" fill="#1e293b"/>
-              <circle cx="20" cy="28" r="4" fill="#1e293b"/>
-              <circle cx="42" cy="28" r="4" fill="#1e293b"/>
+  <!-- Main Menu Overlay — left-aligned wooden TUFF-TUFF card over the live 3D bedroom -->
+  <div id="system-overlay" class="overlay main-menu-overlay">
+    <div class="menu-wood-card">
+      <!-- Playful TUFF-TUFF SVG Logo -->
+      <div class="tuff-logo-wrap" aria-label="Tuff-Tuff">
+        <svg class="tuff-logo-svg" viewBox="0 0 320 148" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TUFF-TUFF logotyp">
+          <defs>
+            <filter id="logoShadow" x="-10%" y="-10%" width="125%" height="130%">
+              <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#3b1f0b" flood-opacity="0.42" />
+            </filter>
+          </defs>
+          <!-- Cream sticker cloud behind logo -->
+          <path d="M22,68 C16,32 48,14 82,22 C108,8 148,10 170,22 C198,2 256,4 282,28 C306,40 310,72 288,92 C298,118 272,140 236,136 C202,146 142,144 110,136 C68,144 26,132 20,104 C6,92 8,76 22,68 Z"
+                fill="#fff6df" stroke="#8b5a2b" stroke-width="4" filter="url(#logoShadow)" />
+
+          <!-- Golden sparkles -->
+          <path d="M74,10 L77,19 L86,22 L77,25 L74,34 L71,25 L62,22 L71,19 Z" fill="#fde047" stroke="#b45309" stroke-width="1.4" />
+          <path d="M22,126 L24,132 L30,134 L24,136 L22,142 L20,136 L14,134 L20,132 Z" fill="#fde047" stroke="#b45309" stroke-width="1.2" />
+
+          <!-- Steam puffs from cute train -->
+          <ellipse cx="264" cy="14" rx="18" ry="10" fill="#ffffff" stroke="#94a3b8" stroke-width="2" />
+          <ellipse cx="246" cy="20" rx="12" ry="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.8" />
+          <circle cx="284" cy="18" r="7" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5" />
+
+          <!-- Cute blue/red/yellow toy steam engine -->
+          <g transform="translate(212, 22)">
+            <!-- Boiler & front -->
+            <rect x="30" y="16" width="38" height="22" rx="6" fill="#2563eb" stroke="#3b1f0b" stroke-width="3" />
+            <rect x="52" y="16" width="16" height="22" rx="4" fill="#ef4444" stroke="#3b1f0b" stroke-width="3" />
+            <!-- Funnel -->
+            <path d="M52,16 L49,4 L63,4 L60,16 Z" fill="#ef4444" stroke="#3b1f0b" stroke-width="2.6" stroke-linejoin="round" />
+            <!-- Cab -->
+            <rect x="8" y="6" width="28" height="32" rx="4" fill="#2563eb" stroke="#3b1f0b" stroke-width="3" />
+            <rect x="4" y="4" width="36" height="7" rx="3" fill="#facc15" stroke="#3b1f0b" stroke-width="2.6" />
+            <rect x="13" y="14" width="17" height="12" rx="2" fill="#e0f2fe" stroke="#3b1f0b" stroke-width="2.2" />
+            <!-- Headlight -->
+            <circle cx="68" cy="24" r="4.5" fill="#fef08a" stroke="#3b1f0b" stroke-width="2" />
+            <!-- Chassis & cowcatcher -->
+            <rect x="6" y="36" width="66" height="7" rx="2" fill="#dc2626" stroke="#3b1f0b" stroke-width="2.5" />
+            <polygon points="70,36 80,45 69,45" fill="#ef4444" stroke="#3b1f0b" stroke-width="2.2" stroke-linejoin="round" />
+            <!-- Wheels -->
+            <circle cx="18" cy="45" r="7.5" fill="#334155" stroke="#3b1f0b" stroke-width="2.5" />
+            <circle cx="18" cy="45" r="3" fill="#facc15" />
+            <circle cx="38" cy="45" r="7.5" fill="#334155" stroke="#3b1f0b" stroke-width="2.5" />
+            <circle cx="38" cy="45" r="3" fill="#facc15" />
+            <circle cx="58" cy="45" r="6" fill="#334155" stroke="#3b1f0b" stroke-width="2.4" />
+            <circle cx="58" cy="45" r="2.4" fill="#facc15" />
+          </g>
+
+          <!-- Top word: TUFF -->
+          <g font-family="'Trebuchet MS','Arial Rounded MT Bold','Segoe UI',system-ui,sans-serif" font-weight="900" font-size="60" stroke="#3b1f0b" stroke-width="8" paint-order="stroke fill" stroke-linejoin="round">
+            <text x="16" y="72" fill="#ef4444" transform="rotate(-7 38 56)">T</text>
+            <text x="58" y="68" fill="#facc15" transform="rotate(3 80 54)">U</text>
+            <text x="108" y="66" fill="#22c55e" transform="rotate(-3 128 52)">F</text>
+            <text x="150" y="66" fill="#f97316" transform="rotate(4 170 52)">F</text>
+          </g>
+          <!-- Gloss highlights on TUFF -->
+          <g fill="#ffffff" opacity="0.45">
+            <ellipse cx="30" cy="36" rx="10" ry="3.5" transform="rotate(-12 30 36)" />
+            <ellipse cx="72" cy="36" rx="7" ry="3" />
+            <ellipse cx="122" cy="33" rx="9" ry="3" />
+            <ellipse cx="164" cy="33" rx="9" ry="3" />
+          </g>
+
+          <!-- Curved mini wooden track wrapping left of -TUFF -->
+          <g transform="translate(8, 72)">
+            <path d="M18,2 C6,22 10,44 36,56" fill="none" stroke="#a16207" stroke-width="14" stroke-linecap="round" />
+            <path d="M18,2 C6,22 10,44 36,56" fill="none" stroke="#fef3c7" stroke-width="10" stroke-linecap="round" stroke-dasharray="2 7" />
+            <path d="M15,1 C3,22 7,45 34,58" fill="none" stroke="#78350f" stroke-width="2.6" stroke-linecap="round" />
+            <path d="M22,3 C10,21 14,43 39,54" fill="none" stroke="#78350f" stroke-width="2.6" stroke-linecap="round" />
+          </g>
+
+          <!-- Bottom word: -TUFF -->
+          <g font-family="'Trebuchet MS','Arial Rounded MT Bold','Segoe UI',system-ui,sans-serif" font-weight="900" font-size="60" stroke="#3b1f0b" stroke-width="8" paint-order="stroke fill" stroke-linejoin="round">
+            <text x="50" y="122" fill="#facc15" transform="rotate(-6 62 110)">-</text>
+            <text x="76" y="128" fill="#3b82f6" transform="rotate(-4 98 112)">T</text>
+            <text x="122" y="130" fill="#ef4444" transform="rotate(2 144 114)">U</text>
+            <text x="174" y="128" fill="#facc15" transform="rotate(-2 194 112)">F</text>
+            <text x="218" y="126" fill="#2563eb" transform="rotate(5 238 112)">F</text>
+          </g>
+          <g fill="#ffffff" opacity="0.4">
+            <ellipse cx="94" cy="92" rx="10" ry="3.2" transform="rotate(-5 94 92)" />
+            <ellipse cx="138" cy="95" rx="7" ry="2.8" />
+            <ellipse cx="188" cy="93" rx="9" ry="3" />
+            <ellipse cx="232" cy="92" rx="9" ry="3" />
+          </g>
+        </svg>
+      </div>
+
+      <div class="menu-tagline">ÄVENTYRET PÅ RÄLS</div>
+
+      <!-- Home Menu View -->
+      <div id="menu-home-view" class="menu-view">
+        <button id="btn-menu-play" class="menu-btn-play" type="button">
+          <span class="rivet tl"></span><span class="rivet tr"></span>
+          <span class="rivet bl"></span><span class="rivet br"></span>
+          <span class="menu-btn-play-inner">
+            <svg class="play-ico" viewBox="0 0 28 32" aria-hidden="true">
+              <path d="M4,3 Q4,1 6.5,2.3 L25.5,14.2 Q27.8,16 25.5,17.8 L6.5,29.7 Q4,31 4,29 Z" fill="#facc15" stroke="#5c3108" stroke-width="2.4" stroke-linejoin="round" />
             </svg>
-          </div>
-          <div class="sys-title">Märklin</div>
-          <div class="sys-desc">Metallräls på grön diorama-matta, SJ Rc4, X2000 &amp; ånglok BR 89</div>
+            <span class="play-label">SPELA</span>
+          </span>
         </button>
 
-        <button id="btn-pick-brio" class="sys-card brio" type="button">
-          <div class="sys-icon">
-            <svg viewBox="0 0 64 40" aria-hidden="true">
-              <rect x="4" y="28" width="56" height="6" rx="2" fill="#d4a36a"/>
-              <rect x="10" y="16" width="18" height="13" rx="2" fill="#dc2626"/>
-              <rect x="28" y="10" width="22" height="19" rx="2" fill="#dc2626"/>
-              <rect x="14" y="8" width="6" height="9" rx="1" fill="#eab308"/>
-              <rect x="33" y="13" width="11" height="8" rx="1" fill="#1e293b"/>
-              <circle cx="20" cy="29" r="5" fill="#facc15"/>
-              <circle cx="42" cy="29" r="5" fill="#facc15"/>
-            </svg>
-          </div>
-          <div class="sys-title">Brio</div>
-          <div class="sys-desc">Klassiska träspår direkt på furugolvet med färgglada trälok &amp; vagnar</div>
+        <button id="btn-menu-tracks" class="menu-btn-wood" type="button">
+          <span class="rivet tl"></span><span class="rivet tr"></span>
+          <span class="rivet bl"></span><span class="rivet br"></span>
+          <svg class="wood-ico" viewBox="0 0 28 28" aria-hidden="true">
+            <path d="M4,22 Q10,6 24,6" fill="none" stroke="#fff6e0" stroke-width="3.2" stroke-linecap="round" />
+            <path d="M10,25 Q14,14 25,13" fill="none" stroke="#fff6e0" stroke-width="3.2" stroke-linecap="round" />
+            <line x1="6" y1="16" x2="13" y2="21" stroke="#fff6e0" stroke-width="2.4" stroke-linecap="round" />
+            <line x1="12" y1="9" x2="18" y2="16" stroke="#fff6e0" stroke-width="2.4" stroke-linecap="round" />
+            <line x1="20" y1="5" x2="23" y2="13" stroke="#fff6e0" stroke-width="2.4" stroke-linecap="round" />
+          </svg>
+          <span>BANOR</span>
+        </button>
+
+        <button id="btn-menu-settings" class="menu-btn-wood" type="button">
+          <span class="rivet tl"></span><span class="rivet tr"></span>
+          <span class="rivet bl"></span><span class="rivet br"></span>
+          <svg class="wood-ico" viewBox="0 0 28 28" aria-hidden="true">
+            <path d="M14,9.5 A4.5,4.5 0 1,1 13.99,9.5 M11.5,3 L16.5,3 L17.2,6.2 C18.1,6.5 18.9,7 19.6,7.6 L22.7,6.5 L25.2,10.8 L22.6,13 C22.7,13.7 22.7,14.3 22.6,15 L25.2,17.2 L22.7,21.5 L19.6,20.4 C18.9,21 18.1,21.5 17.2,21.8 L16.5,25 L11.5,25 L10.8,21.8 C9.9,21.5 9.1,21 8.4,20.4 L5.3,21.5 L2.8,17.2 L5.4,15 C5.3,14.3 5.3,13.7 5.4,13 L2.8,10.8 L5.3,6.5 L8.4,7.6 C9.1,7 9.9,6.5 10.8,6.2 Z"
+                  fill="#fff6e0" stroke="#5c3108" stroke-width="1.4" stroke-linejoin="round" fill-rule="evenodd" />
+          </svg>
+          <span>INSTÄLLNINGAR</span>
+        </button>
+
+        <button id="btn-menu-exit" class="menu-btn-wood" type="button">
+          <span class="rivet tl"></span><span class="rivet tr"></span>
+          <span class="rivet bl"></span><span class="rivet br"></span>
+          <svg class="wood-ico" viewBox="0 0 28 28" aria-hidden="true">
+            <path d="M6,5 H16 V9 H13 V7.5 H8.5 V20.5 H13 V19 H16 V23 H6 Z" fill="#fff6e0" stroke="#5c3108" stroke-width="1.2" stroke-linejoin="round" />
+            <path d="M13,12.5 H20 V9.5 L25.5,14 L20,18.5 V15.5 H13 Z" fill="#fff6e0" stroke="#5c3108" stroke-width="1.2" stroke-linejoin="round" />
+          </svg>
+          <span>AVSLUTA</span>
         </button>
       </div>
-      <div class="controls-hint">
-        Högerdrag: Rotera vy · Scroll: Zooma · WASD: Flytta · ← / →: Rotera del eller växla spår
+
+      <!-- Choose System Sub-view (after clicking SPELA) -->
+      <div id="menu-play-view" class="menu-view hidden">
+        <div class="subview-title">VÄLJ TÅGSYSTEM</div>
+        <button id="btn-pick-marklin" class="menu-sys-btn marklin" type="button">
+          <svg viewBox="0 0 64 36" aria-hidden="true">
+            <rect x="4" y="25" width="56" height="5" rx="2" fill="#475569"/>
+            <rect x="10" y="9" width="42" height="15" rx="3" fill="#ea580c" stroke="#3b1f0b" stroke-width="2"/>
+            <rect x="10" y="17" width="42" height="3" fill="#f8fafc"/>
+            <rect x="15" y="11" width="11" height="5" rx="1" fill="#1e293b"/>
+            <rect x="36" y="11" width="11" height="5" rx="1" fill="#1e293b"/>
+            <circle cx="20" cy="26" r="4" fill="#1e293b"/>
+            <circle cx="44" cy="26" r="4" fill="#1e293b"/>
+          </svg>
+          <div>
+            <strong>Märklin</strong>
+            <small>Metallräls, grön matta &amp; SJ-lok</small>
+          </div>
+        </button>
+
+        <button id="btn-pick-brio" class="menu-sys-btn brio" type="button">
+          <svg viewBox="0 0 64 36" aria-hidden="true">
+            <rect x="4" y="25" width="56" height="6" rx="2" fill="#d4a36a" stroke="#78350f" stroke-width="1.5"/>
+            <rect x="10" y="14" width="18" height="12" rx="2" fill="#dc2626" stroke="#3b1f0b" stroke-width="2"/>
+            <rect x="28" y="8" width="22" height="18" rx="2" fill="#dc2626" stroke="#3b1f0b" stroke-width="2"/>
+            <rect x="14" y="6" width="6" height="8" rx="1" fill="#eab308" stroke="#3b1f0b" stroke-width="1.5"/>
+            <rect x="33" y="11" width="11" height="8" rx="1" fill="#1e293b"/>
+            <circle cx="20" cy="26" r="4.5" fill="#facc15" stroke="#3b1f0b" stroke-width="1.5"/>
+            <circle cx="42" cy="26" r="4.5" fill="#facc15" stroke="#3b1f0b" stroke-width="1.5"/>
+          </svg>
+          <div>
+            <strong>Brio</strong>
+            <small>Träspår direkt på furugolvet</small>
+          </div>
+        </button>
+
+        <button id="btn-play-back" class="menu-btn-back" type="button">← Tillbaka</button>
       </div>
+
+      <!-- Tracks Sub-view (after clicking BANOR) -->
+      <div id="menu-tracks-view" class="menu-view hidden">
+        <div class="subview-title">VÄLJ BANA</div>
+        <button id="btn-track-demo-m" class="menu-btn-wood compact" type="button"><span>Demobana — Märklin</span></button>
+        <button id="btn-track-demo-b" class="menu-btn-wood compact" type="button"><span>Demobana — Brio</span></button>
+        <button id="btn-track-empty-m" class="menu-btn-wood compact" type="button"><span>Tom bana — Märklin</span></button>
+        <button id="btn-track-empty-b" class="menu-btn-wood compact" type="button"><span>Tom bana — Brio</span></button>
+        <button id="btn-tracks-back" class="menu-btn-back" type="button">← Tillbaka</button>
+      </div>
+
+      <!-- Settings Sub-view (after clicking INSTÄLLNINGAR) -->
+      <div id="menu-settings-view" class="menu-view hidden">
+        <div class="subview-title">INSTÄLLNINGAR</div>
+        <div class="setting-group">
+          <div class="setting-label">Grafik &amp; prestanda</div>
+          <div class="segmented" role="group" aria-label="Grafikkvalitet">
+            <button type="button" class="seg-btn" data-quality="2">Hög</button>
+            <button type="button" class="seg-btn" data-quality="1">Medel</button>
+            <button type="button" class="seg-btn" data-quality="0">Prestanda</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Global Illumination</span>
+          <button id="btn-set-gi" class="toggle-wood on" type="button">På</button>
+        </div>
+        <div class="setting-row">
+          <span>Ljudeffekter</span>
+          <button id="btn-set-sound" class="toggle-wood on" type="button">På</button>
+        </div>
+        <button id="btn-settings-back" class="menu-btn-back" type="button">← Tillbaka</button>
+      </div>
+
+      <!-- Info Sub-view (after clicking i) -->
+      <div id="menu-info-view" class="menu-view hidden">
+        <div class="subview-title">KONTROLLER &amp; INFO</div>
+        <div class="info-box">
+          <p><strong>Byggläge:</strong> Klicka för att placera. Delar snappar automatiskt. <kbd>←</kbd>/<kbd>→</kbd> roterar, <kbd>F</kbd> vänder, <kbd>Del</kbd> tar bort.</p>
+          <p><strong>Kamera:</strong> Högerdrag för att rotera, scroll för att zooma, <kbd>WASD</kbd> för att flytta.</p>
+          <p><strong>Körläge:</strong> Tryck på <strong>Kör</strong> och klicka på ett lok. <kbd>↑</kbd>/<kbd>↓</kbd> gasar/backar (farthållare, 0,8 s paus vid riktningsbyte), <kbd>←</kbd>/<kbd>→</kbd> växlar spår, <kbd>Space</kbd> tutar.</p>
+        </div>
+        <button id="btn-info-back" class="menu-btn-back" type="button">← Tillbaka</button>
+      </div>
+    </div>
+
+    <!-- Bottom-left wooden mute & info icon buttons -->
+    <div class="menu-corner-btns">
+      <button id="btn-menu-mute" class="corner-wood-btn" type="button" aria-label="Ljud på/av" title="Ljud på/av">
+        <svg id="ico-menu-sound-on" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M5,11 H10 L16,6 V22 L10,17 H5 Z" fill="#fff6e0" stroke="#4a2810" stroke-width="1.6" stroke-linejoin="round" />
+          <path d="M19.5,10.5 Q22.5,14 19.5,17.5 M22,7.5 Q27,14 22,20.5" fill="none" stroke="#fff6e0" stroke-width="2.2" stroke-linecap="round" />
+        </svg>
+        <svg id="ico-menu-sound-off" class="hidden" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M5,11 H10 L16,6 V22 L10,17 H5 Z" fill="#fff6e0" stroke="#4a2810" stroke-width="1.6" stroke-linejoin="round" />
+          <path d="M19,10 L25,18 M25,10 L19,18" stroke="#fff6e0" stroke-width="2.6" stroke-linecap="round" />
+        </svg>
+      </button>
+      <button id="btn-menu-info" class="corner-wood-btn" type="button" aria-label="Information och kontroller" title="Kontroller">
+        <svg viewBox="0 0 28 28" aria-hidden="true">
+          <circle cx="14" cy="7.8" r="2.3" fill="#fff6e0" stroke="#4a2810" stroke-width="1.2" />
+          <rect x="11.6" y="12" width="4.8" height="10.5" rx="2" fill="#fff6e0" stroke="#4a2810" stroke-width="1.2" />
+        </svg>
+      </button>
     </div>
   </div>
 
   <!-- Build Mode Top Toolbar -->
   <header id="topbar" class="topbar hidden">
     <div class="topbar-group">
+      <button id="btn-main-menu" class="btn" type="button" title="Till huvudmenyn">☰ Meny</button>
       <button id="btn-parts" class="btn btn-primary" type="button">
-        <span class="btn-ico">☰</span> Delar
+        <span class="btn-ico">+</span> Delar
       </button>
       <span id="sys-pill" class="sys-pill">Märklin</span>
     </div>
@@ -156,6 +352,6 @@
   <!-- Toast message -->
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=depot1"></script>
+  <script type="module" src="./app.js?v=tuff1"></script>
 </body>
 </html>

@@ -98,12 +98,18 @@ struct Renderer {
     Mat4 invLightVP;
     bool giEnabled;
     bool isMarklin;
+    i32 frameCount;
+    i32 qualityLevel;     // 0=Prestanda, 1=Medel, 2=Hög
+    bool shadowDirty;
+    bool rsmDirty;
+    bool sceneDynamic;
     i32 viewportW;
     i32 viewportH;
 
     void init(i32 w, i32 h);
     void resize(i32 w, i32 h);
     void beginFrame();
+    void markLightingDirty();
     void setCutaway(const Vec3& target, f32 radius);
     void submit(const GpuMesh& mesh, TextureId tex, const Mat4& model,
                 i32 effectMode = 0, f32 highlight = 0.0f, f32 emissive = 0.0f,

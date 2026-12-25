@@ -13,16 +13,39 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
   }
 
   let wasmMemory = null;
+  let cachedBuf = null;
+  let u8View = null;
+  let u32View = null;
+  let f32View = null;
   const decoder = new TextDecoder("utf-8");
-  const getU8 = () => new Uint8Array(wasmMemory.buffer);
-  const getU32 = () => new Uint32Array(wasmMemory.buffer);
-  const getF32 = () => new Float32Array(wasmMemory.buffer);
+  function syncViews() {
+    const buf = wasmMemory.buffer;
+    if (buf !== cachedBuf) {
+      cachedBuf = buf;
+      u8View = new Uint8Array(buf);
+      u32View = new Uint32Array(buf);
+      f32View = new Float32Array(buf);
+    }
+  }
+  const getU8 = () => { syncViews(); return u8View; };
+  const getU32 = () => { syncViews(); return u32View; };
+  const getF32 = () => { syncViews(); return f32View; };
   const readStr = (ptr, len) => decoder.decode(getU8().subarray(ptr, ptr + len));
+
+  // WebGL state caches to skip redundant driver calls
+  let curProg = -1;
+  let curVao = -1;
+  const curTex = [-1, -1, -1, -1, -1, -1, -1, -1];
+  let curDepthTest = -1;
+  let curDepthWrite = -1;
+  let curBlendMode = -1;
+  let curCullMode = -1;
+  let curPolyOffset = -1;
 
   // Handle tables (0 = invalid)
   const programs = [null];
   const uniforms = [null];
-  const meshes = [null]; // { vao, vbo, ibo, count }
+  const meshes = [null]; // { vao, vbo, ibo, count, vCap, iCap }
   const textures = [null];
   const shadowFbos = [null]; // { fbo, tex, size }
   const rsmFbos = [null];    // { fbo, fluxTex, normTex, depthRb, size }
@@ -136,6 +159,8 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
         return programs.length - 1;
       },
       gl_use_program(prog) {
+        if (prog === curProg) return;
+        curProg = prog;
         gl.useProgram(programs[prog] || null);
       },
       gl_get_uniform(prog, namePtr, nameLen) {
@@ -190,7 +215,8 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
         gl.vertexAttribPointer(4, 2, gl.FLOAT, false, stride, 12 * 4);
 
         gl.bindVertexArray(null);
-        meshes.push({ vao, vbo, ibo, count: iCount });
+        curVao = -1;
+        meshes.push({ vao, vbo, ibo, count: iCount, vCap: vFloats, iCap: iCount });
         return meshes.length - 1;
       },
       gl_update_mesh(meshId, vPtr, vFloats, iPtr, iCount) {
@@ -199,16 +225,30 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
         gl.bindVertexArray(m.vao);
         gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
         const vOff = vPtr >> 2;
-        gl.bufferData(gl.ARRAY_BUFFER, getF32().subarray(vOff, vOff + vFloats), gl.DYNAMIC_DRAW);
+        const vData = getF32().subarray(vOff, vOff + vFloats);
+        if (vFloats <= m.vCap) {
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, vData);
+        } else {
+          gl.bufferData(gl.ARRAY_BUFFER, vData, gl.DYNAMIC_DRAW);
+          m.vCap = vFloats;
+        }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo);
         const iOff = iPtr >> 2;
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, getU32().subarray(iOff, iOff + iCount), gl.DYNAMIC_DRAW);
+        const iData = getU32().subarray(iOff, iOff + iCount);
+        if (iCount <= m.iCap) {
+          gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, iData);
+        } else {
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, iData, gl.DYNAMIC_DRAW);
+          m.iCap = iCount;
+        }
         m.count = iCount;
         gl.bindVertexArray(null);
+        curVao = -1;
       },
       gl_destroy_mesh(meshId) {
         const m = meshes[meshId];
         if (!m) return;
+        if (curVao === meshId) curVao = -1;
         gl.deleteVertexArray(m.vao);
         gl.deleteBuffer(m.vbo);
         gl.deleteBuffer(m.ibo);
@@ -217,7 +257,10 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
       gl_draw_mesh(meshId) {
         const m = meshes[meshId];
         if (!m || m.count === 0) return;
-        gl.bindVertexArray(m.vao);
+        if (curVao !== meshId) {
+          gl.bindVertexArray(m.vao);
+          curVao = meshId;
+        }
         gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
       },
       gl_create_texture(w, h, rgbaPtr, repeat, mipmap) {
@@ -235,10 +278,13 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
         } else {
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         }
+        curTex[0] = -1;
         textures.push(t);
         return textures.length - 1;
       },
       gl_bind_texture(slot, texId) {
+        if (curTex[slot] === texId) return;
+        curTex[slot] = texId;
         gl.activeTexture(gl.TEXTURE0 + slot);
         gl.bindTexture(gl.TEXTURE_2D, textures[texId] || null);
       },
@@ -271,6 +317,7 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
       },
       gl_bind_shadow_tex(slot, id) {
         const s = shadowFbos[id];
+        curTex[slot] = -1;
         gl.activeTexture(gl.TEXTURE0 + slot);
         gl.bindTexture(gl.TEXTURE_2D, s ? s.tex : null);
       },
@@ -304,6 +351,7 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+        curTex[0] = -1;
         rsmFbos.push({ fbo, fluxTex, normTex, depthRb, size });
         return rsmFbos.length - 1;
       },
@@ -316,9 +364,11 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
       gl_finish_rsm_and_bind_tex(id, fluxSlot, normSlot) {
         const r = rsmFbos[id];
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        curTex[fluxSlot] = -1;
         gl.activeTexture(gl.TEXTURE0 + fluxSlot);
         gl.bindTexture(gl.TEXTURE_2D, r ? r.fluxTex : null);
         if (r) gl.generateMipmap(gl.TEXTURE_2D);
+        curTex[normSlot] = -1;
         gl.activeTexture(gl.TEXTURE0 + normSlot);
         gl.bindTexture(gl.TEXTURE_2D, r ? r.normTex : null);
         if (r) gl.generateMipmap(gl.TEXTURE_2D);
@@ -336,25 +386,40 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
         }
       },
       gl_set_state(depthTest, depthWrite, blendMode, cullMode, polyOffset) {
-        if (depthTest) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
-        gl.depthMask(!!depthWrite);
-        if (blendMode === 1) {
-          gl.enable(gl.BLEND);
-          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        } else {
-          gl.disable(gl.BLEND);
+        if (depthTest !== curDepthTest) {
+          curDepthTest = depthTest;
+          if (depthTest) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
         }
-        if (cullMode === 1) {
-          gl.enable(gl.CULL_FACE);
-          gl.cullFace(gl.BACK);
-        } else {
-          gl.disable(gl.CULL_FACE);
+        if (depthWrite !== curDepthWrite) {
+          curDepthWrite = depthWrite;
+          gl.depthMask(!!depthWrite);
         }
-        if (polyOffset) {
-          gl.enable(gl.POLYGON_OFFSET_FILL);
-          gl.polygonOffset(2.0, 4.0);
-        } else {
-          gl.disable(gl.POLYGON_OFFSET_FILL);
+        if (blendMode !== curBlendMode) {
+          curBlendMode = blendMode;
+          if (blendMode === 1) {
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          } else {
+            gl.disable(gl.BLEND);
+          }
+        }
+        if (cullMode !== curCullMode) {
+          curCullMode = cullMode;
+          if (cullMode === 1) {
+            gl.enable(gl.CULL_FACE);
+            gl.cullFace(gl.BACK);
+          } else {
+            gl.disable(gl.CULL_FACE);
+          }
+        }
+        if (polyOffset !== curPolyOffset) {
+          curPolyOffset = polyOffset;
+          if (polyOffset) {
+            gl.enable(gl.POLYGON_OFFSET_FILL);
+            gl.polygonOffset(2.0, 4.0);
+          } else {
+            gl.disable(gl.POLYGON_OFFSET_FILL);
+          }
         }
       },
       js_play_sfx: playSfx,
@@ -382,7 +447,7 @@ export async function createWasmEngine(canvas, wasmUrl = "./game.wasm") {
     }
   }
   if (!instance) {
-    const { instantiateWasmJs } = await import("./game.wasm.js?v=depot1");
+    const { instantiateWasmJs } = await import("./game.wasm.js?v=tuff1");
     instance = instantiateWasmJs(imports);
   }
 

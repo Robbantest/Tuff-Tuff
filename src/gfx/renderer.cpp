@@ -81,6 +81,11 @@ void Renderer::init(i32 w, i32 h) {
     lightVP.inverse(invLightVP);
     giEnabled = true;
     isMarklin = true;
+    frameCount = 0;
+    qualityLevel = 2;
+    shadowDirty = true;
+    rsmDirty = true;
+    sceneDynamic = true;
 }
 
 void Renderer::resize(i32 w, i32 h) {
@@ -94,6 +99,11 @@ void Renderer::beginFrame() {
     lights.clear();
     chevronMB.clear();
     cutawayRadius = 0.0f;
+}
+
+void Renderer::markLightingDirty() {
+    shadowDirty = true;
+    rsmDirty = true;
 }
 
 void Renderer::setCutaway(const Vec3& target, f32 radius) {
@@ -254,47 +264,70 @@ void Renderer::updateParticles(f32 dt, const Vec3& camPos, f32 time) {
 }
 
 void Renderer::render(const CameraData& cam, f32 time) {
-    // --- Pass 1: 2048x2048 Directional Shadow Map ---
-    gl_bind_shadow_fbo(shadowFbo, 2048);
-    gl_set_state(1, 1, 0, 1, 1); // depth test, depth write, no blend, cull back, poly offset
-    gl_clear(1, 1, 1, 1, 1);
-    gl_use_program(progShadow);
-    gl_uniform_mat4(uSh_LightVP, lightVP.m);
+    ++frameCount;
 
-    for (usize i = 0; i < opaqueCmds.size(); ++i) {
-        const DrawCmd& c = opaqueCmds[i];
-        if (!c.castsShadow) continue;
-        gl_uniform_mat4(uSh_Model, c.model.m);
-        gl_draw_mesh(c.mesh);
-    }
-    // Keep shadows casting even when tunnels/buildings turn see-through
-    for (usize i = 0; i < transpCmds.size(); ++i) {
-        const DrawCmd& c = transpCmds[i];
-        if (!c.castsShadow) continue;
-        gl_uniform_mat4(uSh_Model, c.model.m);
-        gl_draw_mesh(c.mesh);
+    // Insertion-sort opaque draw calls by texture handle to minimize texture rebinds
+    for (usize i = 1; i < opaqueCmds.size(); ++i) {
+        DrawCmd key = opaqueCmds[i];
+        usize j = i;
+        while (j > 0 && opaqueCmds[j - 1].tex > key.tex) {
+            opaqueCmds[j] = opaqueCmds[j - 1];
+            --j;
+        }
+        opaqueCmds[j] = key;
     }
 
-    // --- Pass 1b: 256x256 Reflective Shadow Map (RSM) Global Illumination Pass ---
-    if (giEnabled && rsmFbo != 0) {
-        gl_bind_rsm_fbo(rsmFbo, 256);
-        gl_set_state(1, 1, 0, 1, 0);
-        gl_clear(0, 0, 0, 0, 0);
-        gl_use_program(progRsm);
-        gl_uniform_mat4(uRsm_LightVP, lightVP.m);
-        gl_uniform3f(uRsm_SunDir, sunDir.x, sunDir.y, sunDir.z);
-        gl_uniform3f(uRsm_SunColor, sunColor.x, sunColor.y, sunColor.z);
-        gl_uniform1i(uRsm_Tex, 0);
+    // --- Pass 1: 2048x2048 Directional Shadow Map (cached when scene is static) ---
+    bool runShadow = shadowDirty || (frameCount <= 2) ||
+                     (sceneDynamic && (qualityLevel > 0 || (frameCount & 1) == 0));
+    if (runShadow) {
+        gl_bind_shadow_fbo(shadowFbo, 2048);
+        gl_set_state(1, 1, 0, 1, 1); // depth test, depth write, no blend, cull back, poly offset
+        gl_clear(1, 1, 1, 1, 1);
+        gl_use_program(progShadow);
+        gl_uniform_mat4(uSh_LightVP, lightVP.m);
 
-        i32 lastRsmTex = -1;
         for (usize i = 0; i < opaqueCmds.size(); ++i) {
             const DrawCmd& c = opaqueCmds[i];
-            if (c.tex != lastRsmTex) { gl_bind_texture(0, c.tex); lastRsmTex = c.tex; }
-            gl_uniform_mat4(uRsm_Model, c.model.m);
-            gl_uniform1f(uRsm_Emissive, c.emissive);
+            if (!c.castsShadow) continue;
+            gl_uniform_mat4(uSh_Model, c.model.m);
             gl_draw_mesh(c.mesh);
         }
-        gl_finish_rsm_and_bind_tex(rsmFbo, 2, 3);
+        // Keep shadows casting even when tunnels/buildings turn see-through
+        for (usize i = 0; i < transpCmds.size(); ++i) {
+            const DrawCmd& c = transpCmds[i];
+            if (!c.castsShadow) continue;
+            gl_uniform_mat4(uSh_Model, c.model.m);
+            gl_draw_mesh(c.mesh);
+        }
+        shadowDirty = false;
+    }
+
+    // --- Pass 1b: 256x256 Reflective Shadow Map (RSM) Global Illumination Pass (throttled/cached) ---
+    if (giEnabled && rsmFbo != 0) {
+        bool runRsm = rsmDirty || (frameCount <= 2) || (sceneDynamic && (frameCount % 3 == 0));
+        if (runRsm) {
+            gl_bind_rsm_fbo(rsmFbo, 256);
+            gl_set_state(1, 1, 0, 1, 0);
+            gl_clear(0, 0, 0, 0, 0);
+            gl_use_program(progRsm);
+            gl_uniform_mat4(uRsm_LightVP, lightVP.m);
+            gl_uniform3f(uRsm_SunDir, sunDir.x, sunDir.y, sunDir.z);
+            gl_uniform3f(uRsm_SunColor, sunColor.x, sunColor.y, sunColor.z);
+            gl_uniform1i(uRsm_Tex, 0);
+
+            i32 lastRsmTex = -1;
+            f32 lastRsmEm = -1.0f;
+            for (usize i = 0; i < opaqueCmds.size(); ++i) {
+                const DrawCmd& c = opaqueCmds[i];
+                if (c.tex != lastRsmTex) { gl_bind_texture(0, c.tex); lastRsmTex = c.tex; }
+                gl_uniform_mat4(uRsm_Model, c.model.m);
+                if (c.emissive != lastRsmEm) { gl_uniform1f(uRsm_Emissive, c.emissive); lastRsmEm = c.emissive; }
+                gl_draw_mesh(c.mesh);
+            }
+            gl_finish_rsm_and_bind_tex(rsmFbo, 2, 3);
+            rsmDirty = false;
+        }
     }
 
     // --- Pass 2: Main Forward PBR-Lite + Global Illumination Scene ---
@@ -326,7 +359,6 @@ void Renderer::render(const CameraData& cam, f32 time) {
     f32 pCol[8 * 4];
     int pCount = 0;
     Vec3 focus = cam.target;
-    // Simple selection sort for top 8 nearest to focus
     int totalL = (int)lights.size();
     bool used[64];
     memset(used, 0, sizeof(used));
@@ -356,19 +388,23 @@ void Renderer::render(const CameraData& cam, f32 time) {
         gl_uniform_4fv(uM_PointColor, pCol, pCount);
     }
 
-    // Opaque draw calls
+    // Opaque draw calls with uniform state deduplication
     i32 lastTex = -1;
     i32 lastCut = 0;
+    i32 lastEffect = -999;
+    f32 lastHighlight = -1.0f;
+    f32 lastEmissive = -1.0f;
+    f32 lastAlpha = -1.0f;
     for (usize i = 0; i < opaqueCmds.size(); ++i) {
         const DrawCmd& c = opaqueCmds[i];
         if (c.tex != lastTex) { gl_bind_texture(0, c.tex); lastTex = c.tex; }
         i32 wantCut = c.cutaway ? 1 : 0;
         if (wantCut != lastCut) { gl_uniform1i(uM_CutawayEnabled, wantCut); lastCut = wantCut; }
         gl_uniform_mat4(uM_Model, c.model.m);
-        gl_uniform1i(uM_EffectMode, c.effectMode);
-        gl_uniform1f(uM_Highlight, c.highlight);
-        gl_uniform1f(uM_Emissive, c.emissive);
-        gl_uniform1f(uM_Alpha, c.alpha);
+        if (c.effectMode != lastEffect) { gl_uniform1i(uM_EffectMode, c.effectMode); lastEffect = c.effectMode; }
+        if (c.highlight != lastHighlight) { gl_uniform1f(uM_Highlight, c.highlight); lastHighlight = c.highlight; }
+        if (c.emissive != lastEmissive) { gl_uniform1f(uM_Emissive, c.emissive); lastEmissive = c.emissive; }
+        if (c.alpha != lastAlpha) { gl_uniform1f(uM_Alpha, c.alpha); lastAlpha = c.alpha; }
         gl_draw_mesh(c.mesh);
     }
     if (lastCut != 0) gl_uniform1i(uM_CutawayEnabled, 0);
@@ -382,10 +418,10 @@ void Renderer::render(const CameraData& cam, f32 time) {
             if (c.effectMode == 5) { hasOccl = true; continue; }
             if (c.tex != lastTex) { gl_bind_texture(0, c.tex); lastTex = c.tex; }
             gl_uniform_mat4(uM_Model, c.model.m);
-            gl_uniform1i(uM_EffectMode, c.effectMode);
-            gl_uniform1f(uM_Highlight, c.highlight);
-            gl_uniform1f(uM_Emissive, c.emissive);
-            gl_uniform1f(uM_Alpha, c.alpha);
+            if (c.effectMode != lastEffect) { gl_uniform1i(uM_EffectMode, c.effectMode); lastEffect = c.effectMode; }
+            if (c.highlight != lastHighlight) { gl_uniform1f(uM_Highlight, c.highlight); lastHighlight = c.highlight; }
+            if (c.emissive != lastEmissive) { gl_uniform1f(uM_Emissive, c.emissive); lastEmissive = c.emissive; }
+            if (c.alpha != lastAlpha) { gl_uniform1f(uM_Alpha, c.alpha); lastAlpha = c.alpha; }
             gl_draw_mesh(c.mesh);
         }
         if (hasOccl) {
@@ -395,10 +431,10 @@ void Renderer::render(const CameraData& cam, f32 time) {
                 if (c.effectMode != 5) continue;
                 if (c.tex != lastTex) { gl_bind_texture(0, c.tex); lastTex = c.tex; }
                 gl_uniform_mat4(uM_Model, c.model.m);
-                gl_uniform1i(uM_EffectMode, c.effectMode);
-                gl_uniform1f(uM_Highlight, c.highlight);
-                gl_uniform1f(uM_Emissive, c.emissive);
-                gl_uniform1f(uM_Alpha, c.alpha);
+                if (c.effectMode != lastEffect) { gl_uniform1i(uM_EffectMode, c.effectMode); lastEffect = c.effectMode; }
+                if (c.highlight != lastHighlight) { gl_uniform1f(uM_Highlight, c.highlight); lastHighlight = c.highlight; }
+                if (c.emissive != lastEmissive) { gl_uniform1f(uM_Emissive, c.emissive); lastEmissive = c.emissive; }
+                if (c.alpha != lastAlpha) { gl_uniform1f(uM_Alpha, c.alpha); lastAlpha = c.alpha; }
                 gl_draw_mesh(c.mesh);
             }
         }

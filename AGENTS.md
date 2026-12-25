@@ -5,7 +5,7 @@ Guide for continuing work on **Tågbana '94**, a 3D Märklin & Brio model-railwa
 ## Project Overview
 
 - **Stack**: Freestanding **C++20** compiled to **WebAssembly** (`web/game.wasm`) + CSP-safe base64 JS fallback (`web/game.wasm.js`), rendered with a **custom WebGL2 forward renderer** (shadow mapping, RSM-based Global Illumination, procedural textures, see-through occlusion cutaway, particle smoke).
-- **Repository**: `Robbantest/Tuff-Tuff` (https://github.com/Robbantest/Tuff-Tuff, branch `main`, private). Local checkout used during initial build: `/home/antigravity/tagbana90`.
+- **Repository**: `Robbantest/Tuff-Tuff` (https://github.com/Robbantest/Tuff-Tuff, branch `main`, public). Live GitHub Pages: https://robbantest.github.io/Tuff-Tuff/.
 - **Catalog**: **60 parts** (`PART_COUNT`), shared topology across **Märklin** (`SYSTEM_MARKLIN`) and **Brio** (`SYSTEM_BRIO`) with distinct names, descriptions, materials, textures, and procedural 3D meshes per system.
 
 ## Build, Test & Preview Workflow
@@ -16,7 +16,7 @@ Run commands from the repository root:
   ```bash
   make -j$(nproc)
   ```
-  Compiles `src/**/*.cpp` → `web/game.wasm` (currently **336 KB**) and regenerates `web/game.wasm.js` (currently **1601 KB**, 25 imports, CSP-safe) via `scripts/gen_wasm_js.py`.
+  Compiles `src/**/*.cpp` → `web/game.wasm` (currently **337 KB**) and regenerates `web/game.wasm.js` (currently **1606 KB**, 25 imports, CSP-safe) via `scripts/gen_wasm_js.py`.
 - **Unit tests**:
   ```bash
   make test
@@ -28,10 +28,9 @@ Run commands from the repository root:
   ```
   Launch as a background daemon (`IsDaemon: true`) when serving for preview. Bookmark `http://localhost:8090` in the preview `.url.json` artifact, and instruct the user to reload the Side Panel preview (**Tågbana '94**) — **never** tell the user to open `localhost` directly.
 - **Cache busting**: Whenever you rebuild or update JS/WASM modules, keep the `?v=` query string **in sync** across:
-  - `web/index.html` (`./app.js?v=depot1`)
-  - `web/app.js` (`./bridge.js?v=depot1`)
-  - `web/bridge.js` (`./game.wasm.js?v=depot1`)
-  - Stylesheet is currently `./style.css?v=gi2` in `web/index.html`.
+  - `web/index.html` (`./app.js?v=tuff1`, `./style.css?v=tuff1`)
+  - `web/app.js` (`./bridge.js?v=tuff1`)
+  - `web/bridge.js` (`./game.wasm.js?v=tuff1`)
 - **Browser visual verification**:
   - Test `http://localhost:8090/?jsfallback=1&v=<tag>` at viewport `800×480` (verifies the CSP-safe JS fallback used by the Side Panel).
   - *SwiftShader tip*: Under software rendering with `?jsfallback=1`, `GI: På` can cause `capturePage` timeouts. If that happens, temporarily toggle `GI: Av` only for screenshot capture and mention it clearly in your reply. Leave `GI: På` as the default in code.
@@ -148,6 +147,8 @@ Run commands from the repository root:
   - Demo starts with only `PART_LOCO_1` at `Tågstation`.
   - Both Märklin & Brio bumpers correctly oriented (`-Z` facing incoming train).
   - Z-fighting eliminated across `addBeveledBox`, Brio plaque trees & safari animals, Brio joints/arc grooves, switches/crossings, and building plinths/corner boards/windows (`PART_STATION`, `PART_STUGA`, `PART_SIGNAL_BOX`, `PART_CHURCH`, `PART_VILLA`, `PART_KIOSK`, `PART_BARN`, `PART_ROWHOUSE`).
-- **Build**: 0 warnings (`web/game.wasm` 336 KB, `web/game.wasm.js` 1601 KB, 25 imports, CSP-safe).
+  - Left-aligned wooden **TUFF-TUFF** main menu with inline SVG logo, `ÄVENTYRET PÅ RÄLS`, green `SPELA` button (opens Märklin/Brio selector), `BANOR`, `INSTÄLLNINGAR` (quality/DPR, GI, audio persisted in `localStorage`), `AVSLUTA`, corner mute/`i` buttons, and topbar `☰ Meny`.
+  - Performance optimizations: 5-tap PCF shadow, 8-tap RSM GI (distance-skipped >22 units), cached shadow/RSM passes driven by `markLightingDirty()` & `sceneDynamic`, texture-sorted opaque draws, deduplicated uniforms/WebGL state binds, cached TypedArray views, `bufferSubData` mesh updates, and zero-thrash `updateHud()`.
+- **Build**: 0 warnings (`web/game.wasm` 337 KB, `web/game.wasm.js` 1606 KB, 25 imports, CSP-safe).
 - **Tests**: **17/17** passing in `make test` (including Test 17 for `PART_DEPOT` ports, snapping, and traversal).
 - **Console errors**: **0** JS/WebGL errors in browser verification.

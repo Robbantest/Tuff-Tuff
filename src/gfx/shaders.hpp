@@ -168,14 +168,15 @@ float calcShadow(vec4 lightPos, vec3 norm, vec3 lightDir) {
     }
     float bias = max(0.0022 * (1.0 - max(dot(norm, lightDir), 0.0)), 0.00055);
     vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+    float z = proj.z - bias;
+    vec2 o = texel * 1.35;
     float shadow = 0.0;
-    for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
-            float d = texture(uShadowMap, proj.xy + vec2(float(x), float(y)) * texel * 1.45).r;
-            shadow += (proj.z - bias <= d) ? 1.0 : 0.0;
-        }
-    }
-    return shadow / 9.0;
+    shadow += (z <= texture(uShadowMap, proj.xy).r) ? 1.0 : 0.0;
+    shadow += (z <= texture(uShadowMap, proj.xy + vec2( o.x,  o.y)).r) ? 1.0 : 0.0;
+    shadow += (z <= texture(uShadowMap, proj.xy + vec2(-o.x,  o.y)).r) ? 1.0 : 0.0;
+    shadow += (z <= texture(uShadowMap, proj.xy + vec2( o.x, -o.y)).r) ? 1.0 : 0.0;
+    shadow += (z <= texture(uShadowMap, proj.xy + vec2(-o.x, -o.y)).r) ? 1.0 : 0.0;
+    return shadow * 0.2;
 }
 
 // Wide diagonal shadow-map occlusion probe for deeply sheltered interiors (tunnels, canopies, viaducts)
@@ -187,11 +188,12 @@ float calcMacroSkyAO(vec4 lightPos, vec3 norm, vec3 lightDir) {
     }
     float bias = max(0.004 * (1.0 - max(dot(norm, lightDir), 0.0)), 0.0015);
     vec2 off = vec2(14.0) / vec2(textureSize(uShadowMap, 0));
+    float z = proj.z - bias;
     float vis = 0.0;
-    vis += (proj.z - bias <= texture(uShadowMap, proj.xy + vec2( off.x,  off.y)).r) ? 1.0 : 0.0;
-    vis += (proj.z - bias <= texture(uShadowMap, proj.xy + vec2(-off.x,  off.y)).r) ? 1.0 : 0.0;
-    vis += (proj.z - bias <= texture(uShadowMap, proj.xy + vec2( off.x, -off.y)).r) ? 1.0 : 0.0;
-    vis += (proj.z - bias <= texture(uShadowMap, proj.xy + vec2(-off.x, -off.y)).r) ? 1.0 : 0.0;
+    vis += (z <= texture(uShadowMap, proj.xy + vec2( off.x,  off.y)).r) ? 1.0 : 0.0;
+    vis += (z <= texture(uShadowMap, proj.xy + vec2(-off.x,  off.y)).r) ? 1.0 : 0.0;
+    vis += (z <= texture(uShadowMap, proj.xy + vec2( off.x, -off.y)).r) ? 1.0 : 0.0;
+    vis += (z <= texture(uShadowMap, proj.xy + vec2(-off.x, -off.y)).r) ? 1.0 : 0.0;
     return vis * 0.25;
 }
 
@@ -224,7 +226,7 @@ vec3 evalRoomRadiosity(vec3 dir, vec3 worldPos) {
     return w.x * colX + w.y * colY + w.z * colZ;
 }
 
-// Single-bounce indirect color-bleed gather from the 256x256 mipmapped Reflective Shadow Map
+// Single-bounce indirect color-bleed gather from the 256x256 mipmapped Reflective Shadow Map (8-tap Vogel disk)
 vec3 calcRsmGI(vec3 worldPos, vec3 N, vec4 lightPos) {
     vec3 proj = lightPos.xyz / lightPos.w;
     proj = proj * 0.5 + 0.5;
@@ -232,35 +234,33 @@ vec3 calcRsmGI(vec3 worldPos, vec3 N, vec4 lightPos) {
         return vec3(0.0);
     }
 
-    // 12 precomputed Vogel-disk taps spanning near/mid/far radii across mip levels 1, 2, 3
-    vec2 taps[12] = vec2[12](
-        vec2( 0.016,  0.000), vec2(-0.015,  0.014), vec2( 0.002, -0.025), vec2( 0.026,  0.018),
-        vec2(-0.036, -0.006), vec2( 0.014,  0.044), vec2( 0.046, -0.028), vec2(-0.048,  0.034),
-        vec2(-0.012, -0.068), vec2( 0.072,  0.022), vec2(-0.066, -0.056), vec2( 0.028,  0.088)
+    vec2 taps[8] = vec2[8](
+        vec2( 0.017,  0.002), vec2(-0.016,  0.018), vec2( 0.004, -0.028),
+        vec2( 0.036,  0.022), vec2(-0.044, -0.008), vec2( 0.024, -0.046),
+        vec2(-0.056,  0.046), vec2( 0.054,  0.068)
     );
-    float mips[12] = float[12](
-        1.0, 1.0, 1.0, 1.0,
-        2.0, 2.0, 2.0, 2.0,
-        3.0, 3.0, 3.0, 3.0
+    float mips[8] = float[8](
+        1.0, 1.0, 1.0,
+        2.0, 2.0, 2.0,
+        3.0, 3.0
     );
-    float weights[12] = float[12](
-        0.80, 0.80, 0.85, 0.85,
-        1.10, 1.10, 1.15, 1.15,
-        1.45, 1.45, 1.50, 1.50
+    float weights[8] = float[8](
+        0.85, 0.85, 0.90,
+        1.15, 1.15, 1.20,
+        1.45, 1.50
     );
 
     vec3 sum = vec3(0.0);
     float wSum = 0.0;
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < 8; ++i) {
         vec2 suv = proj.xy + taps[i];
         if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
         vec4 fSample = textureLod(uRsmFlux, suv, mips[i]);
         vec3 vplNorm = normalize(textureLod(uRsmNorm, suv, mips[i]).rgb * 2.0 - 1.0);
 
-        // Reconstruct VPL world position from light-space UV & stored depth
+        // Reconstruct VPL world position directly from orthographic inverse light matrix
         vec4 ndc = vec4(suv * 2.0 - 1.0, fSample.a * 2.0 - 1.0, 1.0);
-        vec4 wp4 = uInvLightVP * ndc;
-        vec3 vplPos = wp4.xyz / max(wp4.w, 1e-4);
+        vec3 vplPos = (uInvLightVP * ndc).xyz;
 
         vec3 toVpl = vplPos - worldPos;
         float distSq = dot(toVpl, toVpl);
@@ -269,13 +269,11 @@ vec3 calcRsmGI(vec3 worldPos, vec3 N, vec4 lightPos) {
 
         float recv = max(dot(N, dir), 0.0);
         float emit = max(dot(vplNorm, -dir), 0.0);
-        // Gentle attenuation prevents self-glowing hotspots while preserving rich local color bleed
         float nearFade = smoothstep(0.08, 0.42, dist);
         float atten = 1.0 / (0.35 + distSq * 0.65);
         float w = weights[i] * emit * recv * atten * nearFade;
 
-        vec3 fluxLin = pow(max(fSample.rgb, vec3(0.0)), vec3(2.2));
-        // Uncompress gentle soft clamp from RSM_FS
+        vec3 fluxLin = fSample.rgb * fSample.rgb;
         fluxLin = fluxLin / max(vec3(1.0) - fluxLin * 0.25, vec3(0.25));
         sum += fluxLin * w;
         wSum += weights[i];
@@ -373,9 +371,9 @@ void main() {
     if (uGiEnabled == 1) {
         float eaveAO = mix(0.76, 1.0, smoothstep(-0.6, 0.1, N.y));
         float giAO = contactAO * eaveAO;
-        float macroOcc = calcMacroSkyAO(vLightPos, N, L);
+        float macroOcc = (camDist <= 22.0) ? calcMacroSkyAO(vLightPos, N, L) : 1.0;
         float skyAO = mix(0.46, 1.0, macroOcc);
-        vec3 rsmBounce = (uEffectMode == 0) ? calcRsmGI(vWorldPos, N, vLightPos) : vec3(0.0);
+        vec3 rsmBounce = (uEffectMode == 0 && camDist <= 22.0) ? calcRsmGI(vWorldPos, N, vLightPos) : vec3(0.0);
 
         color = evalLight(N, V, L, uSunColor * 1.70, albedo, roughness, metallic) * litFactor * giAO;
         vec3 radDiff = evalRoomRadiosity(N, vWorldPos) * albedo * (1.0 - metallic * 0.45) * 0.84 * skyAO * giAO;

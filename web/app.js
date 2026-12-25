@@ -1,7 +1,17 @@
-import { createWasmEngine } from "./bridge.js?v=depot1";
+import { createWasmEngine } from "./bridge.js?v=tuff1";
 
 const canvas = document.getElementById("game-canvas");
 const elSystemOverlay = document.getElementById("system-overlay");
+const elMenuHome = document.getElementById("menu-home-view");
+const elMenuPlay = document.getElementById("menu-play-view");
+const elMenuTracks = document.getElementById("menu-tracks-view");
+const elMenuSettings = document.getElementById("menu-settings-view");
+const elMenuInfo = document.getElementById("menu-info-view");
+const elIcoSoundOn = document.getElementById("ico-menu-sound-on");
+const elIcoSoundOff = document.getElementById("ico-menu-sound-off");
+const btnSetGi = document.getElementById("btn-set-gi");
+const btnSetSound = document.getElementById("btn-set-sound");
+const btnGi = document.getElementById("btn-gi");
 const elTopbar = document.getElementById("topbar");
 const elSysPill = document.getElementById("sys-pill");
 const elPartsDrawer = document.getElementById("parts-drawer");
@@ -26,12 +36,45 @@ const elToast = document.getElementById("toast");
 const btnDelete = document.getElementById("btn-delete");
 const btnMute = document.getElementById("btn-mute");
 
+const PREFS_KEY = "tufftuff_prefs_v1";
+const prefs = { quality: 2, gi: true, muted: false };
+try {
+  const raw = localStorage.getItem(PREFS_KEY);
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    if (parsed.quality === 0 || parsed.quality === 1 || parsed.quality === 2) prefs.quality = parsed.quality;
+    if (typeof parsed.gi === "boolean") prefs.gi = parsed.gi;
+    if (typeof parsed.muted === "boolean") prefs.muted = parsed.muted;
+  }
+} catch {}
+function savePrefs() {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
+}
+
 let engine = null;
 let catalog = { system: 0, categories: [], parts: [] };
 let activeCategory = -1; // -1 = Alla
 let selectedPartId = 0;
 let lastHudState = -1;
+let lastTool = -1;
+let lastHoverLoco = null;
+let lastBuildText = "";
+let lastLocoName = null;
+let lastSpeed = null;
+let lastThrottlePct = -1;
+let lastJuncValid = null;
+let lastJuncKey = "";
+let lastJuncLocked = null;
+let lastJuncProgress = -1;
 let toastTimer = null;
+
+function showMenuView(which) {
+  elMenuHome.classList.toggle("hidden", which !== "home");
+  elMenuPlay.classList.toggle("hidden", which !== "play");
+  elMenuTracks.classList.toggle("hidden", which !== "tracks");
+  elMenuSettings.classList.toggle("hidden", which !== "settings");
+  elMenuInfo.classList.toggle("hidden", which !== "info");
+}
 
 function showToast(msg) {
   elToast.textContent = msg;
@@ -254,7 +297,8 @@ function renderPartsGrid() {
 }
 
 function syncResize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const maxDpr = prefs.quality === 0 ? 1.0 : (prefs.quality === 1 ? 1.5 : 2.0);
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   const w = Math.max(1, Math.floor(window.innerWidth * dpr));
   const h = Math.max(1, Math.floor(window.innerHeight * dpr));
   if (canvas.width !== w || canvas.height !== h) {
@@ -262,6 +306,56 @@ function syncResize() {
     canvas.height = h;
     if (engine) engine.exports.game_resize(w, h);
   }
+}
+
+function syncPrefsUI() {
+  // Quality buttons
+  const segs = document.querySelectorAll(".seg-btn[data-quality]");
+  for (const s of segs) {
+    s.classList.toggle("active", Number(s.dataset.quality) === prefs.quality);
+  }
+  // GI buttons (topbar + settings)
+  if (btnGi) {
+    btnGi.textContent = prefs.gi ? "GI: På" : "GI: Av";
+    btnGi.classList.toggle("active", prefs.gi);
+  }
+  if (btnSetGi) {
+    btnSetGi.textContent = prefs.gi ? "På" : "Av";
+    btnSetGi.classList.toggle("on", prefs.gi);
+  }
+  // Sound buttons (topbar + settings + bottom-left corner)
+  btnMute.textContent = prefs.muted ? "Ljud: Av" : "Ljud: På";
+  if (btnSetSound) {
+    btnSetSound.textContent = prefs.muted ? "Av" : "På";
+    btnSetSound.classList.toggle("on", !prefs.muted);
+  }
+  if (elIcoSoundOn && elIcoSoundOff) {
+    elIcoSoundOn.classList.toggle("hidden", prefs.muted);
+    elIcoSoundOff.classList.toggle("hidden", !prefs.muted);
+  }
+}
+
+function applyQuality(q) {
+  prefs.quality = q;
+  savePrefs();
+  if (engine) engine.exports.game_set_quality(q);
+  syncResize();
+  syncPrefsUI();
+}
+
+function toggleGi(silent = false) {
+  prefs.gi = !prefs.gi;
+  savePrefs();
+  if (engine) engine.exports.game_set_gi(prefs.gi ? 1 : 0);
+  syncPrefsUI();
+  if (!silent) showToast(prefs.gi ? "Global Illumination på" : "Global Illumination av");
+}
+
+function toggleMute() {
+  prefs.muted = !prefs.muted;
+  savePrefs();
+  if (engine) engine.setMuted(prefs.muted);
+  syncPrefsUI();
 }
 
 function mapKeyCode(e) {
@@ -298,6 +392,7 @@ function updateHud() {
   if (st !== lastHudState) {
     lastHudState = st;
     elSystemOverlay.classList.toggle("hidden", st !== 0);
+    if (st === 0) showMenuView("home");
     elTopbar.classList.toggle("hidden", st !== 1);
     elBuildStatus.classList.toggle("hidden", st !== 1);
     if (st !== 1) elPartsDrawer.classList.add("hidden");
@@ -306,48 +401,85 @@ function updateHud() {
     canvas.style.cursor = st === 2 ? "pointer" : (st === 1 ? "crosshair" : "default");
   }
 
-  btnDelete.classList.toggle("active", hud.tool === 1);
+  if (hud.tool !== lastTool) {
+    lastTool = hud.tool;
+    btnDelete.classList.toggle("active", hud.tool === 1);
+  }
 
   if (st === 2) {
-    if (hud.hoverLoco) {
-      elHoverLoco.textContent = hud.hoverLoco;
-      elHoverLoco.classList.remove("hidden");
-    } else {
-      elHoverLoco.classList.add("hidden");
+    const hl = hud.hoverLoco || "";
+    if (hl !== lastHoverLoco) {
+      lastHoverLoco = hl;
+      if (hl) {
+        elHoverLoco.textContent = hl;
+        elHoverLoco.classList.remove("hidden");
+      } else {
+        elHoverLoco.classList.add("hidden");
+      }
     }
   }
 
   if (st === 1 && hud.tool === 0) {
     const curPart = catalog.parts.find((p) => p.id === selectedPartId);
     const pname = curPart ? curPart.name : "del";
-    elBuildStatusText.textContent = hud.snapped
+    const txt = hud.snapped
       ? `Snappad! ${pname} — Klicka för att fästa (← / → = byt vinkel/ände)`
       : `Vald del: ${pname} — Klicka för att placera (← / → = rotera)`;
+    if (txt !== lastBuildText) {
+      lastBuildText = txt;
+      elBuildStatusText.textContent = txt;
+    }
   }
 
   if (st === 3 || st === 4) {
-    elHudLocoName.textContent = hud.locoName || "Lok";
-    elHudSpeed.textContent = Math.round(hud.speedKmh || 0);
-    const pct = Math.min(100, Math.max(0, Math.abs(hud.throttle || 0) * 100));
-    elHudThrottle.style.width = `${pct}%`;
+    const ln = hud.locoName || "Lok";
+    if (ln !== lastLocoName) {
+      lastLocoName = ln;
+      elHudLocoName.textContent = ln;
+    }
+    const spd = Math.round(hud.speedKmh || 0);
+    if (spd !== lastSpeed) {
+      lastSpeed = spd;
+      elHudSpeed.textContent = spd;
+    }
+    const pct = Math.round(Math.min(100, Math.max(0, Math.abs(hud.throttle || 0) * 100)));
+    if (pct !== lastThrottlePct) {
+      lastThrottlePct = pct;
+      elHudThrottle.style.width = `${pct}%`;
+    }
 
     const j = hud.junc;
-    if (j && j.valid) {
-      elJunctionHud.classList.remove("hidden");
-      elJunctionHud.classList.toggle("locked", !!j.locked);
-      elJunctionTitle.textContent = junctionKindName(j.kind);
-      elJunctionLockBadge.classList.toggle("hidden", !j.locked);
-
-      const types = getJunctionArrowTypes(j.kind);
-      elJunctionArrows.innerHTML = types.map((tp, idx) =>
-        `<div class="j-arrow${idx === j.active ? " active" : ""}">${arrowSvg(tp)}</div>`
-      ).join("");
-
-      const progress = Math.min(100, Math.max(0, (1 - j.dist / j.maxDist) * 100));
-      elJunctionBar.style.width = `${progress}%`;
-      elJunctionHint.textContent = j.locked ? "För nära — spårväxel låst!" : "← / → Växla spårriktning";
+    const jValid = !!(j && j.valid);
+    if (jValid !== lastJuncValid) {
+      lastJuncValid = jValid;
+      elJunctionHud.classList.toggle("hidden", !jValid);
+    }
+    if (jValid) {
+      const locked = !!j.locked;
+      if (locked !== lastJuncLocked) {
+        lastJuncLocked = locked;
+        elJunctionHud.classList.toggle("locked", locked);
+        elJunctionLockBadge.classList.toggle("hidden", !locked);
+        elJunctionHint.textContent = locked ? "För nära — spårväxel låst!" : "← / → Växla spårriktning";
+      }
+      const jKey = `${j.kind}:${j.active}`;
+      if (jKey !== lastJuncKey) {
+        lastJuncKey = jKey;
+        elJunctionTitle.textContent = junctionKindName(j.kind);
+        const types = getJunctionArrowTypes(j.kind);
+        elJunctionArrows.innerHTML = types.map((tp, idx) =>
+          `<div class="j-arrow${idx === j.active ? " active" : ""}">${arrowSvg(tp)}</div>`
+        ).join("");
+      }
+      const progress = Math.round(Math.min(100, Math.max(0, (1 - j.dist / j.maxDist) * 100)));
+      if (progress !== lastJuncProgress) {
+        lastJuncProgress = progress;
+        elJunctionBar.style.width = `${progress}%`;
+      }
     } else {
-      elJunctionHud.classList.add("hidden");
+      lastJuncKey = "";
+      lastJuncLocked = null;
+      lastJuncProgress = -1;
     }
   }
 }
@@ -357,24 +489,71 @@ async function main() {
     engine = await createWasmEngine(canvas, "./game.wasm");
   } catch (err) {
     document.body.innerHTML = `<div style="padding:40px;color:#fff;font-family:sans-serif">
-      <h2>Kunde inte starta Tågbana '94</h2><p>${err.message}</p></div>`;
+      <h2>Kunde inte starta Tuff-Tuff</h2><p>${err.message}</p></div>`;
     return;
   }
 
   try {
     syncResize();
     engine.exports.game_init(canvas.width, canvas.height);
+    engine.exports.game_set_quality(prefs.quality);
+    engine.exports.game_set_gi(prefs.gi ? 1 : 0);
+    engine.setMuted(prefs.muted);
+    syncPrefsUI();
     refreshCatalog();
   } catch (err) {
-    console.error("Tågbana '94 init error:", err);
+    console.error("Tuff-Tuff init error:", err);
     document.body.innerHTML = `<div style="padding:40px;color:#fff;font-family:sans-serif;background:#0a0e17;white-space:pre-wrap">
-      <h2>Fel vid start av Tågbana '94</h2><p>${err?.message || err}</p></div>`;
+      <h2>Fel vid start av Tuff-Tuff</h2><p>${err?.message || err}</p></div>`;
     return;
   }
 
   window.addEventListener("resize", syncResize);
 
-  // System selector buttons
+  function startWithSystem(sysId, loadEmpty = false) {
+    engine.unlockAudio();
+    if (loadEmpty) {
+      engine.exports.game_clear_layout();
+    } else {
+      engine.exports.game_load_demo();
+    }
+    engine.exports.game_select_system(sysId);
+    refreshCatalog();
+    elPartsDrawer.classList.remove("hidden");
+  }
+
+  // Main menu navigation buttons
+  document.getElementById("btn-menu-play").addEventListener("click", () => {
+    engine.unlockAudio();
+    showMenuView("play");
+  });
+  document.getElementById("btn-menu-tracks").addEventListener("click", () => {
+    engine.unlockAudio();
+    showMenuView("tracks");
+  });
+  document.getElementById("btn-menu-settings").addEventListener("click", () => {
+    engine.unlockAudio();
+    syncPrefsUI();
+    showMenuView("settings");
+  });
+  document.getElementById("btn-menu-exit").addEventListener("click", () => {
+    engine.unlockAudio();
+    showToast("Stäng fliken för att avsluta Tuff-Tuff!");
+  });
+  document.getElementById("btn-menu-info").addEventListener("click", () => {
+    engine.unlockAudio();
+    const isOpen = !elMenuInfo.classList.contains("hidden");
+    showMenuView(isOpen ? "home" : "info");
+  });
+  document.getElementById("btn-menu-mute").addEventListener("click", () => {
+    toggleMute();
+  });
+  document.getElementById("btn-play-back").addEventListener("click", () => showMenuView("home"));
+  document.getElementById("btn-tracks-back").addEventListener("click", () => showMenuView("home"));
+  document.getElementById("btn-settings-back").addEventListener("click", () => showMenuView("home"));
+  document.getElementById("btn-info-back").addEventListener("click", () => showMenuView("home"));
+
+  // System selector buttons (inside SPELA sub-view)
   document.getElementById("btn-pick-marklin").addEventListener("click", () => {
     engine.unlockAudio();
     engine.exports.game_select_system(0);
@@ -388,7 +567,29 @@ async function main() {
     elPartsDrawer.classList.remove("hidden");
   });
 
+  // Track preset buttons (inside BANOR sub-view)
+  document.getElementById("btn-track-demo-m").addEventListener("click", () => startWithSystem(0, false));
+  document.getElementById("btn-track-demo-b").addEventListener("click", () => startWithSystem(1, false));
+  document.getElementById("btn-track-empty-m").addEventListener("click", () => startWithSystem(0, true));
+  document.getElementById("btn-track-empty-b").addEventListener("click", () => startWithSystem(1, true));
+
+  // Settings controls
+  for (const s of document.querySelectorAll(".seg-btn[data-quality]")) {
+    s.addEventListener("click", () => {
+      engine.unlockAudio();
+      applyQuality(Number(s.dataset.quality));
+      showToast(`Grafik: ${s.textContent}`);
+    });
+  }
+  btnSetGi.addEventListener("click", () => { engine.unlockAudio(); toggleGi(false); });
+  btnSetSound.addEventListener("click", () => { toggleMute(); });
+
   // Topbar actions
+  document.getElementById("btn-main-menu").addEventListener("click", () => {
+    engine.unlockAudio();
+    elPartsDrawer.classList.add("hidden");
+    engine.exports.game_return_to_menu();
+  });
   document.getElementById("btn-parts").addEventListener("click", () => {
     engine.unlockAudio();
     elPartsDrawer.classList.toggle("hidden");
@@ -439,22 +640,10 @@ async function main() {
     refreshCatalog();
     showToast(nextSys === 0 ? "Bytte till Märklin" : "Bytte till Brio");
   });
-  const btnGi = document.getElementById("btn-gi");
-  let giOn = true;
   if (btnGi) {
-    btnGi.addEventListener("click", () => {
-      giOn = !giOn;
-      engine.exports.game_set_gi(giOn ? 1 : 0);
-      btnGi.textContent = giOn ? "GI: På" : "GI: Av";
-      btnGi.classList.toggle("active", giOn);
-      showToast(giOn ? "Global Illumination på" : "Global Illumination av");
-    });
+    btnGi.addEventListener("click", () => { engine.unlockAudio(); toggleGi(false); });
   }
-  btnMute.addEventListener("click", () => {
-    const m = !engine.isMuted();
-    engine.setMuted(m);
-    btnMute.textContent = m ? "Ljud: Av" : "Ljud: På";
-  });
+  btnMute.addEventListener("click", () => { toggleMute(); });
   document.getElementById("btn-drive").addEventListener("click", () => {
     engine.unlockAudio();
     const count = engine.exports.game_enter_drive_mode();
